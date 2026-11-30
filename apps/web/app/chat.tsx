@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { startChat, sendTurn, type NpcInfo } from "./actions";
+import { startChat, sendTurn, getPresence, type NpcInfo, type Presence } from "./actions";
 
 type Message =
   | { kind: "player"; text: string }
@@ -14,6 +14,7 @@ export function Chat() {
   const [startError, setStartError] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
+  const [presence, setPresence] = useState<Presence | null>(null);
   const [isSending, startSending] = useTransition();
   const [resetKey, setResetKey] = useState(0);
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -31,6 +32,8 @@ export function Chat() {
       }
       setSessionId(result.sessionId);
       setNpc(result.character);
+      const p = await getPresence(result.sessionId);
+      if (!cancelled) setPresence(p);
     })();
     return () => {
       cancelled = true;
@@ -43,6 +46,7 @@ export function Chat() {
     setNpc(null);
     setSessionId(null);
     setInput("");
+    setPresence(null);
     setResetKey((k) => k + 1);
   }
 
@@ -71,6 +75,8 @@ export function Chat() {
         return;
       }
       setMessages((m) => [...m, { kind: "npc", name: result.characterName, text: result.reply ?? "…" }]);
+      // The world clock advanced this turn — refresh who's here and the time of day.
+      setPresence(await getPresence(sessionId));
     });
   }
 
@@ -99,6 +105,22 @@ export function Chat() {
           New conversation
         </button>
       </header>
+
+      {presence && (
+        <div className="border-b border-black/10 dark:border-white/15 bg-black/[.02] dark:bg-white/[.03] px-5 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 opacity-80">
+            <span className="font-medium">{presence.timeOfDay}</span>
+            <span className="opacity-40">·</span>
+            <span>
+              Here:{" "}
+              {presence.present.length > 0 ? presence.present.join(", ") : "no one"}
+            </span>
+          </div>
+          {presence.currentHappening && (
+            <p className="mt-0.5 opacity-55 italic">Around town: {presence.currentHappening}</p>
+          )}
+        </div>
+      )}
 
       <div ref={transcriptRef} className="h-80 overflow-y-auto px-5 py-4 flex flex-col gap-3">
         {npc && messages.length === 0 && !isSending && (

@@ -363,6 +363,9 @@ namespace Fenwick.Api.Migrations
                     b.Property<string>("PlayerRole")
                         .HasColumnType("text");
 
+                    b.Property<int>("Tick")
+                        .HasColumnType("integer");
+
                     b.Property<Guid?>("TownId")
                         .HasColumnType("uuid");
 

@@ -15,6 +15,13 @@ export type TurnResult =
   | { ok: true; blocked: boolean; blockReason: string | null; reply: string | null; characterName: string }
   | { ok: false; error: string };
 
+export type Presence = {
+  locationName: string;
+  timeOfDay: string;
+  present: string[];
+  currentHappening: string | null;
+};
+
 /** Starts a session (PG) and picks the first interactive NPC to talk to. */
 export async function startChat(): Promise<StartChatResult> {
   const client = createFenwickClient(API_BASE_URL);
@@ -62,5 +69,20 @@ export async function sendTurn(
     blockReason: data.blockReason ?? null,
     reply: data.reply ?? null,
     characterName: data.characterName ?? "NPC",
+  };
+}
+
+/** Deterministic "who's here" query — occupancy + the current town happening at the session's tick. */
+export async function getPresence(sessionId: string): Promise<Presence | null> {
+  const client = createFenwickClient(API_BASE_URL);
+  const { data } = await client.GET("/api/sessions/{sessionId}/presence", {
+    params: { path: { sessionId } },
+  });
+  if (!data) return null;
+  return {
+    locationName: data.locationName ?? "",
+    timeOfDay: data.timeOfDay ?? "",
+    present: data.present ?? [],
+    currentHappening: data.currentHappening ?? null,
   };
 }

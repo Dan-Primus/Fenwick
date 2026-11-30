@@ -41,6 +41,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sessions/{sessionId}/presence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    locationId?: string;
+                };
+                header?: never;
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PresenceResponse"];
+                        "application/json": components["schemas"]["PresenceResponse"];
+                        "text/json": components["schemas"]["PresenceResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/Sessions": {
         parameters: {
             query?: never;
@@ -223,6 +275,15 @@ export interface components {
             contentRating: components["schemas"]["ContentRating"];
             commercialMode: boolean;
         };
+        PresenceResponse: {
+            locationName: string;
+            timeOfDay: components["schemas"]["TimeOfDay"];
+            /** Format: int32 */
+            tick: number | string;
+            present: string[];
+            currentHappening: null | string;
+            playerRole: null | string;
+        };
         ProblemDetails: {
             type?: null | string;
             title?: null | string;
@@ -244,6 +305,8 @@ export interface components {
             /** Format: date-time */
             lastActiveAt: string;
         };
+        /** @enum {unknown} */
+        TimeOfDay: "Morning" | "Afternoon" | "Evening" | "Night";
         TurnRequest: {
             input: string;
         };

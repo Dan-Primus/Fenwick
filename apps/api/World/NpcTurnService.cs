@@ -16,6 +16,7 @@ public sealed class NpcTurnService(
     FenwickDbContext db,
     MinorSafetyService minorSafety,
     PromptAssembler promptAssembler,
+    WorldStateService worldState,
     Inference.IInferenceClient inference)
 {
     private const int RecentTurnWindow = 8;
@@ -59,22 +60,28 @@ public sealed class NpcTurnService(
             return new NpcTurnResult(true, decision.Reason, null, character.Name);
         }
 
+        // ---- Deterministic world state feeds the prompt scene ----
+        var snapshot = await worldState.GetSnapshotAsync(sessionId, cancellationToken: cancellationToken);
+        var sceneDescription = DescribeScene(snapshot, character.Name);
+
         // ---- Deterministic prompt assembly + single LLM call ----
         var recentTurns = recentEvents
             .OrderBy(m => m.TurnIndex)
             .Select(m => new ConversationTurn(m.Speaker ?? character.Name, m.Content))
             .ToList();
 
-        var messages = promptAssembler.Assemble(new PromptContext(rating, character, recentTurns, input));
+        var messages = promptAssembler.Assemble(
+            new PromptContext(rating, character, recentTurns, input, sceneDescription));
         var reply = await inference.CompleteAsync(messages, cancellationToken);
 
-        // ---- Append to memory (append-only) ----
+        // ---- Append to memory (append-only) and advance the world clock ----
         var baseIndex = recentEvents.Count == 0 ? 0 : recentEvents.Max(m => m.TurnIndex) + 1;
         var now = DateTimeOffset.UtcNow;
 
         db.MemoryEvents.Add(NewEvent(sessionId, characterId, baseIndex, Speakers.Player, input, now));
         db.MemoryEvents.Add(NewEvent(sessionId, characterId, baseIndex + 1, character.Name, reply, now));
         session.LastActiveAt = now;
+        session.Tick += 1;
         await db.SaveChangesAsync(cancellationToken);
 
         return new NpcTurnResult(false, null, reply, character.Name);
@@ -128,6 +135,31 @@ public sealed class NpcTurnService(
         }
 
         return new SceneContext(referents);
+    }
+
+    /// <summary>Renders the deterministic world snapshot into a scene block, from the speaker's POV.</summary>
+    private static string DescribeScene(WorldSnapshot snapshot, string speakerName)
+    {
+        var lines = new List<string>
+        {
+            $"It is {snapshot.TimeOfDay.ToString().ToLowerInvariant()} at the {snapshot.LocationName}."
+        };
+
+        var others = snapshot.Present
+            .Where(p => !string.Equals(p.Name, speakerName, StringComparison.OrdinalIgnoreCase))
+            .Select(p => p.Name)
+            .ToList();
+
+        lines.Add(others.Count > 0
+            ? $"Also here right now: {string.Join(", ", others)}."
+            : "No one else is here right now.");
+
+        if (!string.IsNullOrWhiteSpace(snapshot.CurrentHappening))
+        {
+            lines.Add($"Around town: {snapshot.CurrentHappening}");
+        }
+
+        return string.Join('\n', lines);
     }
 
     private static MemoryEvent NewEvent(

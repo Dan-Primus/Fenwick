@@ -3,6 +3,8 @@ using Fenwick.Api.Domain;
 using Fenwick.Api.Inference;
 using Fenwick.Api.Safety;
 using Fenwick.Api.World;
+using Fenwick.Api.World.Events;
+using Fenwick.Api.World.Presence;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fenwick.Api.Tests.World;
@@ -83,7 +85,13 @@ public class NpcTurnServiceTests
             new RecencyCoreferenceResolver(),
             new KeywordProhibitedIntentDetector());
         var minorSafety = new MinorSafetyService(gate, new EfMinorSafetyAuditSink(db));
-        return new NpcTurnService(db, minorSafety, new PromptAssembler(), inference);
+        var worldState = new WorldStateService(
+            db,
+            new PresenceEngine(),
+            new WeightedEventSpawner(),
+            new DemoScheduleProvider(),
+            new DemoEventTableProvider());
+        return new NpcTurnService(db, minorSafety, new PromptAssembler(), worldState, inference);
     }
 
     [Fact]

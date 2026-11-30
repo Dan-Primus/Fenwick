@@ -19,6 +19,9 @@ public class Session
     /// <summary>Supports role inversion (§4.2): the player can become e.g. the clerk.</summary>
     public string? PlayerRole { get; set; }
 
+    /// <summary>Monotonic world clock. Advances each turn; drives time-of-day and presence.</summary>
+    public int Tick { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset LastActiveAt { get; set; }
 

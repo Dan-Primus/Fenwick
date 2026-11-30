@@ -12,7 +12,8 @@ public sealed record PromptContext(
     ContentRating Rating,
     Character Character,
     IReadOnlyList<ConversationTurn> RecentTurns,
-    string PlayerInput);
+    string PlayerInput,
+    string? SceneDescription = null);
 
 /// <summary>Speaker label used to tag the player's turns in persisted memory.</summary>
 public static class Speakers
@@ -42,6 +43,13 @@ public sealed class PromptAssembler
             system.AppendLine();
             system.AppendLine("What you remember so far:");
             system.AppendLine(context.Character.MemoryDigest);
+        }
+
+        if (!string.IsNullOrWhiteSpace(context.SceneDescription))
+        {
+            system.AppendLine();
+            system.AppendLine("Scene (deterministic — treat as true):");
+            system.AppendLine(context.SceneDescription);
         }
 
         system.AppendLine();

@@ -62,8 +62,8 @@ builder.Services.AddHttpClient<IInferenceClient, OllamaInferenceClient>(client =
     }
 });
 
-builder.Services.AddSingleton<PromptAssembler>();
-builder.Services.AddScoped<NpcTurnService>();
+// Deterministic world engine (presence, events, role inversion) + the NPC turn loop.
+builder.Services.AddWorldEngine();
 
 var app = builder.Build();
 
