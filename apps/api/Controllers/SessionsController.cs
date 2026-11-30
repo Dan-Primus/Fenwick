@@ -1,5 +1,6 @@
 using Fenwick.Api.Data;
 using Fenwick.Api.Domain;
+using Fenwick.Api.Sessions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,7 +13,7 @@ namespace Fenwick.Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/[controller]")]
-public class SessionsController(FenwickDbContext db) : ControllerBase
+public class SessionsController(FenwickDbContext db, SessionCloneService cloneService) : ControllerBase
 {
     /// <summary>Creates a session (with its mandatory mode record) and returns it.</summary>
     [HttpPost]
@@ -55,7 +56,37 @@ public class SessionsController(FenwickDbContext db) : ControllerBase
 
         return session is null ? NotFound() : SessionResponse.From(session);
     }
+
+    /// <summary>
+    /// Forks a session into an independent clone (P5). The clone snapshots the source's modes and
+    /// memory and then diverges. The rating may stay or rise, never fall.
+    /// </summary>
+    [HttpPost("{sessionId:guid}/clone")]
+    [ProducesResponseType(typeof(SessionResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<SessionResponse>> Clone(
+        Guid sessionId, CloneSessionRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var clone = await cloneService.CloneAsync(
+                sessionId, request.ContentRating, request.CommercialMode, request.ClonePurpose, cancellationToken);
+            return CreatedAtAction(nameof(GetById), new { sessionId = clone.SessionId }, SessionResponse.From(clone));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ex.Message);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+    }
 }
+
+/// <summary>Request body for forking a session. All fields optional; omitted ones inherit the source.</summary>
+public record CloneSessionRequest(ContentRating? ContentRating, bool? CommercialMode, string? ClonePurpose);
 
 /// <summary>Request body for creating a session.</summary>
 public record CreateSessionRequest(

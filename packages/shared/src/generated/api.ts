@@ -368,6 +368,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/Sessions/{sessionId}/clone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CloneSessionRequest"];
+                    "text/json": components["schemas"]["CloneSessionRequest"];
+                    "application/*+json": components["schemas"]["CloneSessionRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["SessionResponse"];
+                        "application/json": components["schemas"]["SessionResponse"];
+                        "text/json": components["schemas"]["SessionResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sessions/{sessionId}/characters/{characterId}/turn": {
         parameters: {
             query?: never;
@@ -460,6 +527,11 @@ export interface components {
         };
         /** @enum {unknown} */
         CharacterType: "Primary" | "Npc" | "Location";
+        CloneSessionRequest: {
+            contentRating: null | components["schemas"]["ContentRating"];
+            commercialMode: null | boolean;
+            clonePurpose: null | string;
+        };
         /** @enum {unknown} */
         ContentRating: "G" | "PG" | "PG13" | "R";
         CreateSessionRequest: {

@@ -3,6 +3,7 @@ using Fenwick.Api.Data;
 using Fenwick.Api.Inference;
 using Fenwick.Api.Media;
 using Fenwick.Api.Safety;
+using Fenwick.Api.Sessions;
 using Fenwick.Api.World;
 using Microsoft.EntityFrameworkCore;
 
@@ -69,6 +70,9 @@ builder.Services.AddWorldEngine();
 // Image generation (ComfyUI in dev → hosted backend in prod). Render gate + prompt assembly are
 // deterministic; only the generation call leaves the process.
 builder.Services.AddImageGeneration(builder.Configuration);
+
+// Session forking (P5).
+builder.Services.AddScoped<SessionCloneService>();
 
 var app = builder.Build();
 
