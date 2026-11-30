@@ -12,6 +12,7 @@ public class TurnController(NpcTurnService turnService) : ControllerBase
     [HttpPost]
     [ProducesResponseType(typeof(TurnResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TurnResponse>> TakeTurn(
         Guid sessionId,
@@ -28,6 +29,10 @@ public class TurnController(NpcTurnService turnService) : ControllerBase
         {
             var result = await turnService.TakeTurnAsync(sessionId, characterId, request.Input, cancellationToken);
             return new TurnResponse(result.Blocked, result.BlockReason, result.Reply, result.CharacterName);
+        }
+        catch (CharacterUnavailableException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ex.Message);
         }
         catch (KeyNotFoundException ex)
         {

@@ -1,5 +1,6 @@
 using Fenwick.Api.Data;
 using Fenwick.Api.Domain;
+using Fenwick.Api.Rating;
 using Fenwick.Api.Safety;
 using Fenwick.Api.World.Memory;
 using Microsoft.EntityFrameworkCore;
@@ -35,11 +36,24 @@ public sealed class NpcTurnService(
             ?? throw new KeyNotFoundException($"Session {sessionId} not found.");
 
         var character = await db.Characters
+            .Include(c => c.RatingRules)
             .FirstOrDefaultAsync(c => c.CharacterId == characterId, cancellationToken)
             ?? throw new KeyNotFoundException($"Character {characterId} not found.");
 
         var rating = session.Modes?.ContentRating ?? ContentRating.G;
         var commercial = session.Modes?.CommercialMode ?? false;
+
+        // Admission (enforcement point 2): locations and characters not permitted at this session's
+        // rating are a hard stop — before the gate, before any model call.
+        if (character.CharacterType == CharacterType.Location
+            || !InteractionPolicy.CanInteract(character.RatingRules, rating))
+        {
+            throw new CharacterUnavailableException(
+                $"{character.Name} is not available to interact with in this session.");
+        }
+
+        // A character's own dialogue is held to the lower of the session rating and its hard floor.
+        var effectiveRating = InteractionPolicy.EffectiveRating(character.RatingRules, rating);
 
         // Recent turns (newest-first), reused for both coreference scene and prompt context.
         var recentEvents = await db.MemoryEvents
@@ -76,7 +90,7 @@ public sealed class NpcTurnService(
         var memoryDigest = await memorySummarizer.GetDigestAsync(sessionId, characterId, cancellationToken);
 
         var messages = promptAssembler.Assemble(
-            new PromptContext(rating, character, recentTurns, input, sceneDescription, memoryDigest));
+            new PromptContext(effectiveRating, character, recentTurns, input, sceneDescription, memoryDigest));
         var reply = await inference.CompleteAsync(messages, cancellationToken);
 
         // ---- Append to memory (append-only) and advance the world clock ----

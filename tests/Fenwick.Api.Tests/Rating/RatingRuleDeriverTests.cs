@@ -152,6 +152,35 @@ public class DevSeedRatingRulesTests
     }
 
     [Fact]
+    public async Task EnsureDemoWorld_BackfillsRulesForPreexistingCharactersThatLackThem()
+    {
+        await using var db = NewDb();
+        var now = DateTimeOffset.UtcNow;
+
+        // Simulate a DB seeded before the pipeline existed: Mabel is present with no rules at all.
+        db.Characters.Add(new Character
+        {
+            CharacterId = DemoWorld.MabelId,
+            Name = "Mabel",
+            CharacterType = CharacterType.Npc,
+            LockedDescription = "The clerk.",
+            Age = 68,
+            CreatedAt = now,
+            UpdatedAt = now
+        });
+        await db.SaveChangesAsync();
+
+        // Re-seeding must backfill her rules (and add the rest) without an update-that-matches-nothing.
+        await DevSeed.EnsureDemoWorldAsync(db);
+
+        var mabel = await db.Characters.Include(c => c.RatingRules)
+            .FirstAsync(c => c.CharacterId == DemoWorld.MabelId);
+        Assert.NotNull(mabel.RatingRules);
+        Assert.False(mabel.RatingRules!.ReferenceOnly);
+        Assert.Equal(68, mabel.RatingRules.MinAge);
+    }
+
+    [Fact]
     public async Task EnsureDemoWorld_IsIdempotent_AndDoesNotDuplicateRules()
     {
         await using var db = NewDb();

@@ -17,10 +17,12 @@ public class NpcTurnServiceTests
     {
         public int CallCount { get; private set; }
         public string Reply { get; init; } = "Good day to you.";
+        public IReadOnlyList<ChatMessage>? LastMessages { get; private set; }
 
         public Task<string> CompleteAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
         {
             CallCount++;
+            LastMessages = messages;
             return Task.FromResult(Reply);
         }
     }
@@ -160,5 +162,58 @@ public class NpcTurnServiceTests
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             Service(db, new SpyInferenceClient()).TakeTurnAsync(Guid.NewGuid(), mabelId, "Hello"));
+    }
+
+    [Fact]
+    public async Task ReferenceOnlyCharacter_IsRefused_AndNeverCallsInference()
+    {
+        var (db, sessionId, mabelId) = await SeedAsync();
+        db.CharacterRatingRules.Add(new CharacterRatingRules
+        {
+            CharacterRatingRulesId = Guid.NewGuid(),
+            CharacterId = mabelId,
+            ReferenceOnly = true,
+            InteractionFloor = InteractionFloor.G
+        });
+        await db.SaveChangesAsync();
+        var spy = new SpyInferenceClient();
+
+        await Assert.ThrowsAsync<CharacterUnavailableException>(() =>
+            Service(db, spy).TakeTurnAsync(sessionId, mabelId, "Hello"));
+        Assert.Equal(0, spy.CallCount);
+    }
+
+    [Fact]
+    public async Task LocationTarget_IsRefused()
+    {
+        var (db, sessionId, mabelId) = await SeedAsync();
+        var mabel = await db.Characters.FirstAsync(c => c.CharacterId == mabelId);
+        mabel.CharacterType = CharacterType.Location;
+        await db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<CharacterUnavailableException>(() =>
+            Service(db, new SpyInferenceClient()).TakeTurnAsync(sessionId, mabelId, "Hello"));
+    }
+
+    [Fact]
+    public async Task InteractionFloor_CapsDialogueBelowTheSessionRating()
+    {
+        // R session, but Mabel's own floor is PG — her dialogue must be held to PG.
+        var (db, sessionId, mabelId) = await SeedAsync(ContentRating.R);
+        db.CharacterRatingRules.Add(new CharacterRatingRules
+        {
+            CharacterRatingRulesId = Guid.NewGuid(),
+            CharacterId = mabelId,
+            ReferenceOnly = false,
+            InteractionFloor = InteractionFloor.PG
+        });
+        await db.SaveChangesAsync();
+        var spy = new SpyInferenceClient();
+
+        await Service(db, spy).TakeTurnAsync(sessionId, mabelId, "Good day");
+
+        var system = spy.LastMessages![0].Content;
+        Assert.Contains("Content rating for this session: PG", system);
+        Assert.DoesNotContain("Content rating for this session: R", system);
     }
 }

@@ -73,9 +73,11 @@ public static class RatingRuleDeriver
             return;
         }
 
+        // Leave the key at its default for a freshly created row: EF then tracks it as Added and
+        // generates the key on insert. Pre-setting it makes EF take the new row for an existing one
+        // and emit an UPDATE that matches nothing.
         var rules = character.RatingRules ??= new CharacterRatingRules
         {
-            CharacterRatingRulesId = Guid.NewGuid(),
             CharacterId = character.CharacterId
         };
 

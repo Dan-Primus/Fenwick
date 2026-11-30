@@ -33,7 +33,10 @@ export async function startChat(): Promise<StartChatResult> {
     return { ok: false, error: `Could not start a session (HTTP ${sessionRes.status})` };
   }
 
-  const { data: characters, response: charsRes } = await client.GET("/api/Characters");
+  // Scope the roster to this session so only characters admitted at its rating come back.
+  const { data: characters, response: charsRes } = await client.GET("/api/Characters", {
+    params: { query: { sessionId: session.sessionId! } },
+  });
   if (!characters || characters.length === 0) {
     return { ok: false, error: `No NPCs available (HTTP ${charsRes.status})` };
   }
