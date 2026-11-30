@@ -1,0 +1,63 @@
+using Fenwick.Api.Data;
+
+namespace Fenwick.Api.Domain;
+
+/// <summary>
+/// A play session owned by a single user. Every session is mode-tracked via
+/// <see cref="Modes"/>; there are no un-moded sessions.
+/// </summary>
+public class Session
+{
+    public Guid SessionId { get; set; }
+
+    /// <summary>FK to the ASP.NET Core Identity user (string key).</summary>
+    public required string OwnerUserId { get; set; }
+    public ApplicationUser? Owner { get; set; }
+
+    public Guid? TownId { get; set; }
+
+    /// <summary>Supports role inversion (§4.2): the player can become e.g. the clerk.</summary>
+    public string? PlayerRole { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset LastActiveAt { get; set; }
+
+    public SessionModes? Modes { get; set; }
+}
+
+/// <summary>
+/// The mode record every session carries, read at prompt assembly, input review, and any
+/// render/voice decision. Shares its primary key with <see cref="Session"/> (one-to-one).
+/// </summary>
+public class SessionModes
+{
+    public Guid SessionId { get; set; }
+    public Session Session { get; set; } = default!;
+
+    public bool CommercialMode { get; set; }
+
+    public ContentRating ContentRating { get; set; }
+}
+
+/// <summary>
+/// Append-only record of an interaction, fact, or summary. Raw events are never overwritten;
+/// summarization compresses them into a character's rolling <see cref="Character.MemoryDigest"/>.
+/// </summary>
+public class MemoryEvent
+{
+    public Guid MemoryId { get; set; }
+
+    public Guid SessionId { get; set; }
+    public Session Session { get; set; } = default!;
+
+    public Guid CharacterId { get; set; }
+    public Character Character { get; set; } = default!;
+
+    public int TurnIndex { get; set; }
+
+    public MemoryKind Kind { get; set; }
+
+    public required string Content { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+}

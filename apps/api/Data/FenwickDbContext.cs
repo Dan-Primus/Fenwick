@@ -1,0 +1,112 @@
+using Fenwick.Api.Domain;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+
+namespace Fenwick.Api.Data;
+
+/// <summary>
+/// The application data context. Extends the Identity context so auth tables and domain tables
+/// live in one schema. EF migrations are the source of truth for the database, reviewed like code.
+/// </summary>
+public class FenwickDbContext(DbContextOptions<FenwickDbContext> options)
+    : IdentityDbContext<ApplicationUser>(options)
+{
+    // --- P1 core tables ---
+    public DbSet<Character> Characters => Set<Character>();
+    public DbSet<CharacterRatingRules> CharacterRatingRules => Set<CharacterRatingRules>();
+    public DbSet<Session> Sessions => Set<Session>();
+    public DbSet<SessionModes> SessionModes => Set<SessionModes>();
+    public DbSet<MemoryEvent> MemoryEvents => Set<MemoryEvent>();
+    public DbSet<MinorSafetyAuditEvent> MinorSafetyAuditEvents => Set<MinorSafetyAuditEvent>();
+
+    // --- Stub tables (shape settled now; logic lands in P3/P5) ---
+    public DbSet<ImageAsset> ImageAssets => Set<ImageAsset>();
+    public DbSet<ImageScore> ImageScores => Set<ImageScore>();
+    public DbSet<LoraAsset> LoraAssets => Set<LoraAsset>();
+    public DbSet<SessionClone> SessionClones => Set<SessionClone>();
+
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        base.OnModelCreating(builder);
+
+        // Store all enums as strings for readable, stable, migration-friendly columns.
+        builder.Entity<Character>(e =>
+        {
+            e.Property(c => c.CharacterType).HasConversion<string>();
+            e.Property(c => c.Personality).HasColumnType("jsonb");
+            e.Property(c => c.Mood).HasColumnType("jsonb");
+            e.HasOne(c => c.RatingRules)
+                .WithOne(r => r.Character)
+                .HasForeignKey<CharacterRatingRules>(r => r.CharacterId);
+        });
+
+        builder.Entity<CharacterRatingRules>(e =>
+        {
+            e.Property(r => r.MaxRatingExcl).HasConversion<string>();
+            e.Property(r => r.MinRatingIncl).HasConversion<string>();
+            e.Property(r => r.InteractionFloor).HasConversion<string>();
+            e.HasIndex(r => r.CharacterId).IsUnique();
+        });
+
+        builder.Entity<Session>(e =>
+        {
+            e.HasOne(s => s.Owner)
+                .WithMany()
+                .HasForeignKey(s => s.OwnerUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(s => s.Modes)
+                .WithOne(m => m.Session)
+                .HasForeignKey<SessionModes>(m => m.SessionId);
+            e.HasIndex(s => s.OwnerUserId);
+        });
+
+        // SessionModes shares its PK with Session (one-to-one).
+        builder.Entity<SessionModes>(e =>
+        {
+            e.HasKey(m => m.SessionId);
+            e.Property(m => m.ContentRating).HasConversion<string>();
+        });
+
+        builder.Entity<MemoryEvent>(e =>
+        {
+            e.HasKey(m => m.MemoryId);
+            e.Property(m => m.Kind).HasConversion<string>();
+            e.HasIndex(m => new { m.SessionId, m.CharacterId, m.TurnIndex });
+            e.HasOne(m => m.Session).WithMany().HasForeignKey(m => m.SessionId);
+            e.HasOne(m => m.Character).WithMany().HasForeignKey(m => m.CharacterId);
+        });
+
+        builder.Entity<MinorSafetyAuditEvent>(e =>
+        {
+            e.HasKey(a => a.AuditEventId);
+            e.Property(a => a.SessionRating).HasConversion<string>();
+            e.HasIndex(a => a.SessionId);
+            e.HasIndex(a => a.CreatedAt);
+        });
+
+        builder.Entity<ImageAsset>(e =>
+        {
+            e.Property(i => i.Source).HasConversion<string>();
+            e.Property(i => i.Status).HasConversion<string>();
+        });
+
+        builder.Entity<ImageScore>(e =>
+        {
+            e.Property(i => i.ScoredBy).HasConversion<string>();
+            e.Property(i => i.Categories).HasColumnType("jsonb");
+            e.HasIndex(i => new { i.ImageAssetId, i.IsCurrent });
+        });
+
+        builder.Entity<LoraAsset>(e =>
+        {
+            e.HasKey(l => l.LoraId);
+            e.Property(l => l.Source).HasConversion<string>();
+        });
+
+        builder.Entity<SessionClone>(e =>
+        {
+            e.HasIndex(s => s.SourceSessionId);
+            e.HasIndex(s => s.CloneSessionId);
+        });
+    }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@fenwick/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Generated typed API client + shared types, codegen'd from the C# OpenAPI spec.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "generate": "openapi-typescript http://localhost:5087/openapi/v1.json -o ./src/generated/api.ts"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.15.0"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.9.1",
+    "typescript": "^5"
+  }
+}

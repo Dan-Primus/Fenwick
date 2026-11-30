@@ -1,0 +1,16 @@
+{
+  "name": "fenwick",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Fenwick — orchestrated, safety-first interactive world (Palefox Labs).",
+  "workspaces": [
+    "apps/web",
+    "packages/shared"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev -w web",
+    "build:web": "npm run build -w web",
+    "lint:web": "npm run lint -w web",
+    "gen:api": "npm run generate -w @fenwick/shared"
+  }
+}

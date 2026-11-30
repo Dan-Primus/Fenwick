@@ -1,0 +1,44 @@
+# ---- Secrets / environment ----
+# Real secrets live only in Railway env vars / server config, never in the repo.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- Node / Next.js (apps/web, packages/*) ----
+node_modules/
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+.turbo/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ---- .NET (apps/api) ----
+bin/
+obj/
+*.user
+*.suo
+.vs/
+[Dd]ebug/
+[Rr]elease/
+artifacts/
+
+# ---- Generated API client (regenerate with `npm run gen:api`) ----
+# Tracked by default so clones build without the API running; uncomment to treat as generated.
+# packages/shared/src/generated/
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# ---- Local data ----
+*.log

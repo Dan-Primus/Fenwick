@@ -1,0 +1,27 @@
+# Local development dependencies for Fenwick.
+# Postgres mirrors what Railway provisions in the cloud; the API reads ConnectionStrings:FenwickDb
+# (see apps/api/appsettings.Development.json) which points at this container by default.
+#
+#   docker compose -f infra/docker-compose.yml up -d
+#   cd apps/api && dotnet ef database update
+#
+services:
+  db:
+    image: postgres:17
+    container_name: fenwick-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fenwick_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - fenwick_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d fenwick_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  fenwick_pgdata:
