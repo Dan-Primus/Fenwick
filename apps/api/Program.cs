@@ -1,6 +1,8 @@
 using System.Text.Json.Serialization;
 using Fenwick.Api.Data;
+using Fenwick.Api.Inference;
 using Fenwick.Api.Safety;
+using Fenwick.Api.World;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -30,6 +32,39 @@ builder.Services
 // The minor-safety input gate (§4.5) — config-immune, runs ahead of any rating filter.
 builder.Services.AddMinorSafety();
 
+// Inference (Ollama in dev → OpenRouter in prod) + the NPC turn loop.
+builder.Services.Configure<InferenceOptions>(
+    builder.Configuration.GetSection(InferenceOptions.SectionName));
+builder.Services.PostConfigure<InferenceOptions>(options =>
+{
+    var envBaseUrl = Environment.GetEnvironmentVariable("INFERENCE_BASE_URL");
+    if (!string.IsNullOrWhiteSpace(envBaseUrl))
+    {
+        options.BaseUrl = envBaseUrl;
+    }
+
+    options.ApiKey ??= Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
+});
+
+var inferenceBaseUrl = (Environment.GetEnvironmentVariable("INFERENCE_BASE_URL")
+    ?? builder.Configuration[$"{InferenceOptions.SectionName}:BaseUrl"]
+    ?? "http://localhost:11434/v1").TrimEnd('/') + "/";
+var inferenceApiKey = builder.Configuration[$"{InferenceOptions.SectionName}:ApiKey"]
+    ?? Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
+
+builder.Services.AddHttpClient<IInferenceClient, OllamaInferenceClient>(client =>
+{
+    client.BaseAddress = new Uri(inferenceBaseUrl);
+    client.Timeout = TimeSpan.FromSeconds(120);
+    if (!string.IsNullOrWhiteSpace(inferenceApiKey))
+    {
+        client.DefaultRequestHeaders.Authorization = new("Bearer", inferenceApiKey);
+    }
+});
+
+builder.Services.AddSingleton<PromptAssembler>();
+builder.Services.AddScoped<NpcTurnService>();
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
@@ -43,6 +78,7 @@ if (app.Environment.IsDevelopment())
     var db = scope.ServiceProvider.GetRequiredService<FenwickDbContext>();
     await db.Database.MigrateAsync();
     await DevSeed.EnsurePlaceholderUserAsync(db);
+    await DevSeed.EnsureDemoWorldAsync(db);
 }
 
 app.UseHttpsRedirection();

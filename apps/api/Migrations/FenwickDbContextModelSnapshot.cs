@@ -291,6 +291,9 @@ namespace Fenwick.Api.Migrations
                     b.Property<Guid>("SessionId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Speaker")
+                        .HasColumnType("text");
+
                     b.Property<int>("TurnIndex")
                         .HasColumnType("integer");
 

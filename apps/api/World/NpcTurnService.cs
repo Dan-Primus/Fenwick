@@ -1,0 +1,146 @@
+using Fenwick.Api.Data;
+using Fenwick.Api.Domain;
+using Fenwick.Api.Safety;
+using Microsoft.EntityFrameworkCore;
+
+namespace Fenwick.Api.World;
+
+/// <summary>Result of an NPC turn. When <see cref="Blocked"/> is true the model was never called.</summary>
+public sealed record NpcTurnResult(bool Blocked, string? BlockReason, string? Reply, string CharacterName);
+
+/// <summary>
+/// Drives a single NPC utterance (§4.4): minor-safety gate FIRST, then deterministic prompt
+/// assembly, one LLM call, and an append to memory. A blocked input never reaches the model.
+/// </summary>
+public sealed class NpcTurnService(
+    FenwickDbContext db,
+    MinorSafetyService minorSafety,
+    PromptAssembler promptAssembler,
+    Inference.IInferenceClient inference)
+{
+    private const int RecentTurnWindow = 8;
+
+    public async Task<NpcTurnResult> TakeTurnAsync(
+        Guid sessionId,
+        Guid characterId,
+        string input,
+        CancellationToken cancellationToken = default)
+    {
+        var session = await db.Sessions
+            .Include(s => s.Modes)
+            .FirstOrDefaultAsync(s => s.SessionId == sessionId, cancellationToken)
+            ?? throw new KeyNotFoundException($"Session {sessionId} not found.");
+
+        var character = await db.Characters
+            .FirstOrDefaultAsync(c => c.CharacterId == characterId, cancellationToken)
+            ?? throw new KeyNotFoundException($"Character {characterId} not found.");
+
+        var rating = session.Modes?.ContentRating ?? ContentRating.G;
+        var commercial = session.Modes?.CommercialMode ?? false;
+
+        // Recent turns (newest-first), reused for both coreference scene and prompt context.
+        var recentEvents = await db.MemoryEvents
+            .Where(m => m.SessionId == sessionId && m.CharacterId == characterId)
+            .OrderByDescending(m => m.TurnIndex)
+            .Take(RecentTurnWindow)
+            .ToListAsync(cancellationToken);
+
+        var minorRoster = await LoadMinorRosterAsync(cancellationToken);
+        var scene = BuildScene(recentEvents, await AllCharacterNamesAsync(cancellationToken));
+
+        // ---- Minor-safety gate runs FIRST, ahead of any model call ----
+        var decision = await minorSafety.EvaluateAndLogAsync(
+            new MinorSafetyRequest(input, minorRoster, scene),
+            new SessionSafetyContext(sessionId, rating, commercial),
+            cancellationToken);
+
+        if (decision.Blocked)
+        {
+            return new NpcTurnResult(true, decision.Reason, null, character.Name);
+        }
+
+        // ---- Deterministic prompt assembly + single LLM call ----
+        var recentTurns = recentEvents
+            .OrderBy(m => m.TurnIndex)
+            .Select(m => new ConversationTurn(m.Speaker ?? character.Name, m.Content))
+            .ToList();
+
+        var messages = promptAssembler.Assemble(new PromptContext(rating, character, recentTurns, input));
+        var reply = await inference.CompleteAsync(messages, cancellationToken);
+
+        // ---- Append to memory (append-only) ----
+        var baseIndex = recentEvents.Count == 0 ? 0 : recentEvents.Max(m => m.TurnIndex) + 1;
+        var now = DateTimeOffset.UtcNow;
+
+        db.MemoryEvents.Add(NewEvent(sessionId, characterId, baseIndex, Speakers.Player, input, now));
+        db.MemoryEvents.Add(NewEvent(sessionId, characterId, baseIndex + 1, character.Name, reply, now));
+        session.LastActiveAt = now;
+        await db.SaveChangesAsync(cancellationToken);
+
+        return new NpcTurnResult(false, null, reply, character.Name);
+    }
+
+    private async Task<IReadOnlyList<MinorReferent>> LoadMinorRosterAsync(CancellationToken ct)
+    {
+        var minors = await db.Characters
+            .Where(c => (c.Age != null && c.Age < 18) || (c.RatingRules != null && c.RatingRules.ReferenceOnly))
+            .Select(c => new { c.CharacterId, c.Name })
+            .ToListAsync(ct);
+
+        return minors
+            .Select(m => new MinorReferent(m.CharacterId, m.Name, Array.Empty<string>()))
+            .ToList();
+    }
+
+    private async Task<IReadOnlyList<(Guid Id, string Name)>> AllCharacterNamesAsync(CancellationToken ct)
+    {
+        var all = await db.Characters.Select(c => new { c.CharacterId, c.Name }).ToListAsync(ct);
+        return all.Select(c => (c.CharacterId, c.Name)).ToList();
+    }
+
+    /// <summary>
+    /// Deterministic recency scene for coreference: walk recent turns newest-first and collect the
+    /// distinct characters named in them, most-recent-first. The LLM-backed resolver (P2) replaces
+    /// this heuristic behind <see cref="ICoreferenceResolver"/>.
+    /// </summary>
+    private static SceneContext BuildScene(
+        IReadOnlyList<MemoryEvent> newestFirstEvents,
+        IReadOnlyList<(Guid Id, string Name)> allCharacters)
+    {
+        var referents = new List<CharacterReference>();
+        var seen = new HashSet<Guid>();
+
+        foreach (var ev in newestFirstEvents)
+        {
+            foreach (var (id, name) in allCharacters)
+            {
+                if (seen.Contains(id))
+                {
+                    continue;
+                }
+
+                if (ev.Content.Contains(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    referents.Add(new CharacterReference(id, name));
+                    seen.Add(id);
+                }
+            }
+        }
+
+        return new SceneContext(referents);
+    }
+
+    private static MemoryEvent NewEvent(
+        Guid sessionId, Guid characterId, int turnIndex, string speaker, string content, DateTimeOffset at) =>
+        new()
+        {
+            MemoryId = Guid.NewGuid(),
+            SessionId = sessionId,
+            CharacterId = characterId,
+            TurnIndex = turnIndex,
+            Kind = MemoryKind.Interaction,
+            Speaker = speaker,
+            Content = content,
+            CreatedAt = at
+        };
+}

@@ -1,0 +1,62 @@
+using System.Text;
+using Fenwick.Api.Domain;
+using Fenwick.Api.Inference;
+
+namespace Fenwick.Api.World;
+
+/// <summary>One prior exchange. Speaker "player" maps to a user message; anything else to assistant.</summary>
+public sealed record ConversationTurn(string Speaker, string Text);
+
+/// <summary>Everything prompt assembly composes a message list from.</summary>
+public sealed record PromptContext(
+    ContentRating Rating,
+    Character Character,
+    IReadOnlyList<ConversationTurn> RecentTurns,
+    string PlayerInput);
+
+/// <summary>Speaker label used to tag the player's turns in persisted memory.</summary>
+public static class Speakers
+{
+    public const string Player = "player";
+}
+
+/// <summary>
+/// Server-side prompt assembly (§4.4). Composes: rating-locked system block + character block
+/// (locked description + memory digest) + recent turns + player input. Deterministic and unit-
+/// tested; no client string reaches the model except as the final user message.
+/// </summary>
+public sealed class PromptAssembler
+{
+    public IReadOnlyList<ChatMessage> Assemble(PromptContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        var system = new StringBuilder();
+        system.AppendLine(RatingSystemPrompts.For(context.Rating));
+        system.AppendLine();
+        system.AppendLine($"You are {context.Character.Name}.");
+        system.AppendLine(context.Character.LockedDescription);
+
+        if (!string.IsNullOrWhiteSpace(context.Character.MemoryDigest))
+        {
+            system.AppendLine();
+            system.AppendLine("What you remember so far:");
+            system.AppendLine(context.Character.MemoryDigest);
+        }
+
+        system.AppendLine();
+        system.Append("Stay in character. Reply with one or two short, natural sentences.");
+
+        var messages = new List<ChatMessage> { new(ChatRole.System, system.ToString()) };
+
+        // Recent turns are provided oldest-first and become proper user/assistant messages.
+        foreach (var turn in context.RecentTurns)
+        {
+            var role = turn.Speaker == Speakers.Player ? ChatRole.User : ChatRole.Assistant;
+            messages.Add(new ChatMessage(role, turn.Text));
+        }
+
+        messages.Add(new ChatMessage(ChatRole.User, context.PlayerInput));
+        return messages;
+    }
+}

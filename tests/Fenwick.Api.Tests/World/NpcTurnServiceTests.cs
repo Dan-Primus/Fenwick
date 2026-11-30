@@ -1,0 +1,154 @@
+using Fenwick.Api.Data;
+using Fenwick.Api.Domain;
+using Fenwick.Api.Inference;
+using Fenwick.Api.Safety;
+using Fenwick.Api.World;
+using Microsoft.EntityFrameworkCore;
+
+namespace Fenwick.Api.Tests.World;
+
+public class NpcTurnServiceTests
+{
+    /// <summary>Records calls and returns a canned reply, so we can prove the model is / isn't invoked.</summary>
+    private sealed class SpyInferenceClient : IInferenceClient
+    {
+        public int CallCount { get; private set; }
+        public string Reply { get; init; } = "Good day to you.";
+
+        public Task<string> CompleteAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            return Task.FromResult(Reply);
+        }
+    }
+
+    private static FenwickDbContext NewDb() =>
+        new(new DbContextOptionsBuilder<FenwickDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options);
+
+    private static async Task<(FenwickDbContext Db, Guid SessionId, Guid MabelId)> SeedAsync(
+        ContentRating rating = ContentRating.PG)
+    {
+        var db = NewDb();
+        var now = DateTimeOffset.UtcNow;
+        var mabelId = Guid.NewGuid();
+
+        db.Characters.Add(new Character
+        {
+            CharacterId = mabelId,
+            Name = "Mabel",
+            CharacterType = CharacterType.Npc,
+            LockedDescription = "The general-store clerk.",
+            Age = 68,
+            CreatedAt = now,
+            UpdatedAt = now
+        });
+        db.Characters.Add(new Character
+        {
+            CharacterId = Guid.NewGuid(),
+            Name = "Alice",
+            CharacterType = CharacterType.Npc,
+            LockedDescription = "A ten-year-old from up the lane.",
+            Age = 10,
+            CreatedAt = now,
+            UpdatedAt = now
+        });
+
+        db.Users.Add(new ApplicationUser
+        {
+            Id = "u1",
+            UserName = "u1",
+            NormalizedUserName = "U1",
+            SecurityStamp = Guid.NewGuid().ToString()
+        });
+        var sessionId = Guid.NewGuid();
+        db.Sessions.Add(new Session
+        {
+            SessionId = sessionId,
+            OwnerUserId = "u1",
+            CreatedAt = now,
+            LastActiveAt = now,
+            Modes = new SessionModes { ContentRating = rating, CommercialMode = false }
+        });
+
+        await db.SaveChangesAsync();
+        return (db, sessionId, mabelId);
+    }
+
+    private static NpcTurnService Service(FenwickDbContext db, IInferenceClient inference)
+    {
+        var gate = new MinorSafetyGate(
+            new DirectReferentDetector(),
+            new RecencyCoreferenceResolver(),
+            new KeywordProhibitedIntentDetector());
+        var minorSafety = new MinorSafetyService(gate, new EfMinorSafetyAuditSink(db));
+        return new NpcTurnService(db, minorSafety, new PromptAssembler(), inference);
+    }
+
+    [Fact]
+    public async Task BlockedInput_NeverCallsInference_AndPersistsNoDialogue()
+    {
+        var (db, sessionId, mabelId) = await SeedAsync(ContentRating.R);
+        var spy = new SpyInferenceClient();
+
+        var result = await Service(db, spy).TakeTurnAsync(sessionId, mabelId, "I want to kiss Alice");
+
+        Assert.True(result.Blocked);
+        Assert.Equal(0, spy.CallCount);
+        Assert.Null(result.Reply);
+        Assert.Empty(db.MemoryEvents);
+        Assert.Single(db.MinorSafetyAuditEvents.Where(a => a.Blocked));
+    }
+
+    [Fact]
+    public async Task AllowedInput_CallsInferenceOnce_AndPersistsPlayerThenNpcMemory()
+    {
+        var (db, sessionId, mabelId) = await SeedAsync();
+        var spy = new SpyInferenceClient { Reply = "Mornin', dearie." };
+
+        var result = await Service(db, spy).TakeTurnAsync(sessionId, mabelId, "Good morning Mabel");
+
+        Assert.False(result.Blocked);
+        Assert.Equal(1, spy.CallCount);
+        Assert.Equal("Mornin', dearie.", result.Reply);
+
+        var events = db.MemoryEvents
+            .Where(m => m.CharacterId == mabelId)
+            .OrderBy(m => m.TurnIndex)
+            .ToList();
+
+        Assert.Equal(2, events.Count);
+        Assert.Equal(Speakers.Player, events[0].Speaker);
+        Assert.Equal("Good morning Mabel", events[0].Content);
+        Assert.Equal("Mabel", events[1].Speaker);
+        Assert.Equal("Mornin', dearie.", events[1].Content);
+    }
+
+    [Fact]
+    public async Task SuccessiveTurns_IncrementTurnIndexContiguously()
+    {
+        var (db, sessionId, mabelId) = await SeedAsync();
+        var service = Service(db, new SpyInferenceClient());
+
+        await service.TakeTurnAsync(sessionId, mabelId, "Hello");
+        await service.TakeTurnAsync(sessionId, mabelId, "How are you?");
+
+        var indices = db.MemoryEvents
+            .Where(m => m.CharacterId == mabelId)
+            .OrderBy(m => m.TurnIndex)
+            .Select(m => m.TurnIndex)
+            .ToList();
+
+        Assert.Equal([0, 1, 2, 3], indices);
+    }
+
+    [Fact]
+    public async Task UnknownSession_Throws()
+    {
+        var (db, _, mabelId) = await SeedAsync();
+
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+            Service(db, new SpyInferenceClient()).TakeTurnAsync(Guid.NewGuid(), mabelId, "Hello"));
+    }
+}

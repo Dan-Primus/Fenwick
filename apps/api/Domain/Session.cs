@@ -57,6 +57,9 @@ public class MemoryEvent
 
     public MemoryKind Kind { get; set; }
 
+    /// <summary>Who produced this event: <see cref="World.Speakers.Player"/> or a character name.</summary>
+    public string? Speaker { get; set; }
+
     public required string Content { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
