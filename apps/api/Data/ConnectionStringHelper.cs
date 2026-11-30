@@ -26,16 +26,18 @@ public static class ConnectionStringHelper
     {
         var uri = new Uri(databaseUrl);
         var userInfo = uri.UserInfo.Split(':', 2);
+        var host = uri.Host;
+        var isLocal = host is "localhost" or "127.0.0.1" or "::1";
 
         var csb = new NpgsqlConnectionStringBuilder
         {
-            Host = uri.Host,
+            Host = host,
             Port = uri.Port > 0 ? uri.Port : 5432,
             Database = uri.AbsolutePath.TrimStart('/'),
             Username = Uri.UnescapeDataString(userInfo[0]),
             Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : string.Empty,
-            // Railway's managed Postgres requires TLS.
-            SslMode = SslMode.Require
+            // Managed Postgres (e.g. Railway) requires TLS; local and CI Postgres have none.
+            SslMode = isLocal ? SslMode.Prefer : SslMode.Require
         };
 
         return csb.ConnectionString;

@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  api:
+    name: API (build + migrations)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: fenwick_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Host-aware SSL in ConnectionStringHelper falls back to Prefer for localhost,
+      # so no TLS is needed against the ephemeral service container.
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/fenwick_test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore apps/api/Fenwick.Api.csproj
+
+      - name: Build
+        run: dotnet build apps/api/Fenwick.Api.csproj --no-restore -c Release
+
+      # - name: Test            # lights up when P1 adds the safety-gate test project
+      #   run: dotnet test -c Release
+
+      - name: Install EF tool
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.0.9
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: Apply migrations to ephemeral Postgres
+        run: dotnet ef database update --project apps/api/Fenwick.Api.csproj
+
+  web:
+    name: Web (lint + build)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install (workspaces)
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint:web
+
+      - name: Build
+        run: npm run build:web
