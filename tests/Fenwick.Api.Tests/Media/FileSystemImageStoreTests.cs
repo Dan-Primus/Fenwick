@@ -38,6 +38,15 @@ public sealed class FileSystemImageStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadStaging_ReturnsBytesForAStagedFile()
+    {
+        var store = NewStore();
+        var key = await store.SaveToStagingAsync(Bytes, ".png");
+
+        Assert.Equal(Bytes, await store.ReadStagingAsync(key));
+    }
+
+    [Fact]
     public async Task ReadApproved_UnknownKey_ReturnsNull()
     {
         Assert.Null(await NewStore().ReadApprovedAsync("does-not-exist.png"));

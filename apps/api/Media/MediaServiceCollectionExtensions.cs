@@ -24,6 +24,11 @@ public static class MediaServiceCollectionExtensions
         services.AddSingleton<IImageStore, FileSystemImageStore>();
         services.AddScoped<ImageAssetService>();
 
+        // Moderation: a conservative placeholder scorer (real classifier deferred behind the
+        // interface) that drives approve/quarantine/reject.
+        services.AddSingleton<IImageModerationScorer, PlaceholderImageModerationScorer>();
+        services.AddScoped<ImageModerationService>();
+
         var baseUrl = (Environment.GetEnvironmentVariable("COMFYUI_BASE_URL")
             ?? config[$"{ImageGenerationOptions.SectionName}:BaseUrl"]
             ?? "http://127.0.0.1:8188").TrimEnd('/') + "/";

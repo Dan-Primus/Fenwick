@@ -14,6 +14,9 @@ public interface IImageStore
     /// <summary>Moves a staged file into the approved root. Returns the approved key.</summary>
     Task<string> PromoteAsync(string stagingKey, CancellationToken cancellationToken = default);
 
+    /// <summary>Reads a staged file's bytes (for scoring or human review), or null if gone.</summary>
+    Task<byte[]?> ReadStagingAsync(string stagingKey, CancellationToken cancellationToken = default);
+
     /// <summary>Reads an approved file's bytes, or null if the key resolves to nothing.</summary>
     Task<byte[]?> ReadApprovedAsync(string approvedKey, CancellationToken cancellationToken = default);
 
@@ -61,6 +64,16 @@ public sealed class FileSystemImageStore : IImageStore
         File.Move(source, destination, overwrite: true);
         await Task.CompletedTask;
         return approvedKey;
+    }
+
+    public async Task<byte[]?> ReadStagingAsync(string stagingKey, CancellationToken cancellationToken = default)
+    {
+        var path = Resolve(_stagingRoot, stagingKey);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+        return await File.ReadAllBytesAsync(path, cancellationToken);
     }
 
     public async Task<byte[]?> ReadApprovedAsync(string approvedKey, CancellationToken cancellationToken = default)

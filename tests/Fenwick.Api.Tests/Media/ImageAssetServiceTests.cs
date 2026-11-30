@@ -27,6 +27,9 @@ public class ImageAssetServiceTests
             return Task.FromResult(stagingKey);
         }
 
+        public Task<byte[]?> ReadStagingAsync(string stagingKey, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Staging.TryGetValue(stagingKey, out var b) ? b : null);
+
         public Task<byte[]?> ReadApprovedAsync(string approvedKey, CancellationToken cancellationToken = default) =>
             Task.FromResult(Approved.TryGetValue(approvedKey, out var b) ? b : null);
 
