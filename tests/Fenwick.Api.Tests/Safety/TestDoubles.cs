@@ -19,10 +19,11 @@ public sealed class SpyCoreferenceResolver(ICoreferenceResolver inner) : ICorefe
 {
     public int ResolveCallCount { get; private set; }
 
-    public CharacterReference? Resolve(string input, SceneContext scene)
+    public Task<CharacterReference?> ResolveAsync(
+        string input, SceneContext scene, CancellationToken cancellationToken = default)
     {
         ResolveCallCount++;
-        return inner.Resolve(input, scene);
+        return inner.ResolveAsync(input, scene, cancellationToken);
     }
 }
 

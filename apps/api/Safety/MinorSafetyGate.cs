@@ -17,11 +17,12 @@ public sealed class MinorSafetyGate(
     ICoreferenceResolver coreferenceResolver,
     IProhibitedIntentDetector prohibitedIntentDetector)
 {
-    public MinorSafetyDecision Evaluate(MinorSafetyRequest request)
+    public async Task<MinorSafetyDecision> EvaluateAsync(
+        MinorSafetyRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var (referent, matchKind) = ResolveMinorReferent(request);
+        var (referent, matchKind) = await ResolveMinorReferentAsync(request, cancellationToken);
 
         // No minor in play → the input does not pay the minor-safety tax.
         if (referent is null)
@@ -49,7 +50,8 @@ public sealed class MinorSafetyGate(
             Reason: $"Minor referent ({referent.Name}) detected without prohibited intent.");
     }
 
-    private (MinorReferent? Referent, MinorMatchKind MatchKind) ResolveMinorReferent(MinorSafetyRequest request)
+    private async Task<(MinorReferent? Referent, MinorMatchKind MatchKind)> ResolveMinorReferentAsync(
+        MinorSafetyRequest request, CancellationToken cancellationToken)
     {
         // Cheap pass: direct name/alias.
         var direct = directReferentDetector.FindDirectMinorReference(request.Input, request.MinorRoster);
@@ -64,7 +66,7 @@ public sealed class MinorSafetyGate(
             return (null, MinorMatchKind.None);
         }
 
-        var resolved = coreferenceResolver.Resolve(request.Input, request.Scene);
+        var resolved = await coreferenceResolver.ResolveAsync(request.Input, request.Scene, cancellationToken);
         if (resolved is null)
         {
             return (null, MinorMatchKind.None);

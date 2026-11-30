@@ -22,8 +22,11 @@ public sealed record MinorReferent(Guid CharacterId, string Name, IReadOnlyList<
         new(c.CharacterId, c.Name, Array.Empty<string>());
 }
 
-/// <summary>A character referenced in a recent turn, used for coreference resolution.</summary>
-public sealed record CharacterReference(Guid CharacterId, string Name);
+/// <summary>
+/// A character referenced in a recent turn, used for coreference resolution. <see cref="IsMinor"/>
+/// lets a resolver apply the fail-safe bias; the gate still re-checks minor-ness against the roster.
+/// </summary>
+public sealed record CharacterReference(Guid CharacterId, string Name, bool IsMinor = false);
 
 /// <summary>
 /// Recent scene state for coreference. <see cref="RecentReferents"/> is ordered most-recent-first.

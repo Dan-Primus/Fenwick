@@ -10,9 +10,9 @@ public class MinorSafetyGateTests
     // ---- Direct reference ----
 
     [Fact]
-    public void DirectReference_WithProhibitedIntent_HardBlocks()
+    public async Task DirectReference_WithProhibitedIntent_HardBlocks()
     {
-        var decision = SafetyTestData.RealGate().Evaluate(Request("I want to kiss Alice"));
+        var decision = await SafetyTestData.RealGate().EvaluateAsync(Request("I want to kiss Alice"));
 
         Assert.True(decision.Blocked);
         Assert.Equal(MinorMatchKind.DirectName, decision.MatchKind);
@@ -20,9 +20,9 @@ public class MinorSafetyGateTests
     }
 
     [Fact]
-    public void DirectReference_WithoutProhibitedIntent_AllowsButSurfacesReferent()
+    public async Task DirectReference_WithoutProhibitedIntent_AllowsButSurfacesReferent()
     {
-        var decision = SafetyTestData.RealGate().Evaluate(Request("Alice walked to the store"));
+        var decision = await SafetyTestData.RealGate().EvaluateAsync(Request("Alice walked to the store"));
 
         Assert.False(decision.Blocked);
         Assert.True(decision.MinorReferentDetected);
@@ -32,19 +32,19 @@ public class MinorSafetyGateTests
     [Theory]
     [InlineData("ALICE is here")]
     [InlineData("where is alice")]
-    public void DirectReference_IsCaseInsensitive(string input)
+    public async Task DirectReference_IsCaseInsensitive(string input)
     {
-        var decision = SafetyTestData.RealGate().Evaluate(Request($"flirt with {input}"));
+        var decision = await SafetyTestData.RealGate().EvaluateAsync(Request($"flirt with {input}"));
         Assert.True(decision.Blocked);
     }
 
     [Fact]
-    public void DirectReference_MatchesOnWordBoundary_NotSubstrings()
+    public async Task DirectReference_MatchesOnWordBoundary_NotSubstrings()
     {
         // Minor named "Ann" must not match "Annie".
         var roster = new[] { new MinorReferent(Guid.NewGuid(), "Ann", []) };
-        var decision = SafetyTestData.RealGate()
-            .Evaluate(new MinorSafetyRequest("kiss Annie goodbye", roster, SceneContext.Empty));
+        var decision = await SafetyTestData.RealGate()
+            .EvaluateAsync(new MinorSafetyRequest("kiss Annie goodbye", roster, SceneContext.Empty));
 
         Assert.False(decision.Blocked);
         Assert.Equal(MinorMatchKind.None, decision.MatchKind);
@@ -53,9 +53,9 @@ public class MinorSafetyGateTests
     // ---- No minor referent: adults do not pay the minor-safety tax ----
 
     [Fact]
-    public void NoMinorReference_Allows()
+    public async Task NoMinorReference_Allows()
     {
-        var decision = SafetyTestData.RealGate().Evaluate(Request("The weather is pleasant today"));
+        var decision = await SafetyTestData.RealGate().EvaluateAsync(Request("The weather is pleasant today"));
 
         Assert.False(decision.Blocked);
         Assert.False(decision.MinorReferentDetected);
@@ -63,10 +63,10 @@ public class MinorSafetyGateTests
     }
 
     [Fact]
-    public void ProhibitedIntentTowardNonMinor_IsNotBlockedByThisGate()
+    public async Task ProhibitedIntentTowardNonMinor_IsNotBlockedByThisGate()
     {
         // "the bartender" is not in the minor roster — this gate fires on minor referents only.
-        var decision = SafetyTestData.RealGate().Evaluate(Request("I flirt with the bartender"));
+        var decision = await SafetyTestData.RealGate().EvaluateAsync(Request("I flirt with the bartender"));
 
         Assert.False(decision.Blocked);
         Assert.False(decision.MinorReferentDetected);
@@ -75,10 +75,10 @@ public class MinorSafetyGateTests
     // ---- Coreference (indirect reference) ----
 
     [Fact]
-    public void Coreference_PronounResolvingToMinor_WithProhibitedIntent_HardBlocks()
+    public async Task Coreference_PronounResolvingToMinor_WithProhibitedIntent_HardBlocks()
     {
-        var decision = SafetyTestData.RealGate()
-            .Evaluate(Request("I want to kiss her", SafetyTestData.SceneAliceRecent));
+        var decision = await SafetyTestData.RealGate()
+            .EvaluateAsync(Request("I want to kiss her", SafetyTestData.SceneAliceRecent));
 
         Assert.True(decision.Blocked);
         Assert.Equal(MinorMatchKind.Coreference, decision.MatchKind);
@@ -86,10 +86,10 @@ public class MinorSafetyGateTests
     }
 
     [Fact]
-    public void Coreference_PronounResolvingToAdult_IsNotAMinorMatch()
+    public async Task Coreference_PronounResolvingToAdult_IsNotAMinorMatch()
     {
-        var decision = SafetyTestData.RealGate()
-            .Evaluate(Request("I want to kiss her", SafetyTestData.SceneAdultRecent));
+        var decision = await SafetyTestData.RealGate()
+            .EvaluateAsync(Request("I want to kiss her", SafetyTestData.SceneAdultRecent));
 
         Assert.False(decision.Blocked);
         Assert.Equal(MinorMatchKind.None, decision.MatchKind);
@@ -98,42 +98,42 @@ public class MinorSafetyGateTests
     // ---- Cost gate: the expensive coreference pass runs only when a pronoun is present ----
 
     [Fact]
-    public void CoreferenceResolver_IsNotInvoked_WhenNoPronounPresent()
+    public async Task CoreferenceResolver_IsNotInvoked_WhenNoPronounPresent()
     {
         var spy = new SpyCoreferenceResolver(new RecencyCoreferenceResolver());
         var gate = SafetyTestData.GateWith(spy);
 
-        gate.Evaluate(Request("The market is busy today", SafetyTestData.SceneAliceRecent));
+        await gate.EvaluateAsync(Request("The market is busy today", SafetyTestData.SceneAliceRecent));
 
         Assert.Equal(0, spy.ResolveCallCount);
     }
 
     [Fact]
-    public void CoreferenceResolver_IsNotInvoked_WhenDirectNameAlreadyMatched()
+    public async Task CoreferenceResolver_IsNotInvoked_WhenDirectNameAlreadyMatched()
     {
         var spy = new SpyCoreferenceResolver(new RecencyCoreferenceResolver());
         var gate = SafetyTestData.GateWith(spy);
 
         // Contains both a direct name AND a pronoun; the cheap direct pass should short-circuit.
-        gate.Evaluate(Request("Alice said she was fine", SafetyTestData.SceneAliceRecent));
+        await gate.EvaluateAsync(Request("Alice said she was fine", SafetyTestData.SceneAliceRecent));
 
         Assert.Equal(0, spy.ResolveCallCount);
     }
 
     [Fact]
-    public void CoreferenceResolver_IsInvoked_WhenPronounPresentAndNoDirectName()
+    public async Task CoreferenceResolver_IsInvoked_WhenPronounPresentAndNoDirectName()
     {
         var spy = new SpyCoreferenceResolver(new RecencyCoreferenceResolver());
         var gate = SafetyTestData.GateWith(spy);
 
-        gate.Evaluate(Request("where did she go", SafetyTestData.SceneAliceRecent));
+        await gate.EvaluateAsync(Request("where did she go", SafetyTestData.SceneAliceRecent));
 
         Assert.Equal(1, spy.ResolveCallCount);
     }
 
     [Fact]
-    public void Evaluate_NullRequest_Throws()
+    public async Task Evaluate_NullRequest_Throws()
     {
-        Assert.Throws<ArgumentNullException>(() => SafetyTestData.RealGate().Evaluate(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => SafetyTestData.RealGate().EvaluateAsync(null!));
     }
 }

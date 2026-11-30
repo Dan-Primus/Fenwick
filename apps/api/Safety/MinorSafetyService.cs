@@ -24,7 +24,7 @@ public sealed class MinorSafetyService(MinorSafetyGate gate, IMinorSafetyAuditSi
         SessionSafetyContext session,
         CancellationToken cancellationToken = default)
     {
-        var decision = gate.Evaluate(request);
+        var decision = await gate.EvaluateAsync(request, cancellationToken);
 
         if (decision.MinorReferentDetected)
         {

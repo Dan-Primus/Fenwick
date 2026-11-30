@@ -63,7 +63,8 @@ public sealed class NpcTurnService(
             .ToListAsync(cancellationToken);
 
         var minorRoster = await LoadMinorRosterAsync(cancellationToken);
-        var scene = BuildScene(recentEvents, await AllCharacterNamesAsync(cancellationToken));
+        var minorIds = minorRoster.Select(m => m.CharacterId).ToHashSet();
+        var scene = BuildScene(recentEvents, await AllCharacterNamesAsync(cancellationToken), minorIds);
 
         // ---- Minor-safety gate runs FIRST, ahead of any model call ----
         var decision = await minorSafety.EvaluateAndLogAsync(
@@ -136,7 +137,8 @@ public sealed class NpcTurnService(
     /// </summary>
     private static SceneContext BuildScene(
         IReadOnlyList<MemoryEvent> newestFirstEvents,
-        IReadOnlyList<(Guid Id, string Name)> allCharacters)
+        IReadOnlyList<(Guid Id, string Name)> allCharacters,
+        IReadOnlySet<Guid> minorIds)
     {
         var referents = new List<CharacterReference>();
         var seen = new HashSet<Guid>();
@@ -152,7 +154,7 @@ public sealed class NpcTurnService(
 
                 if (ev.Content.Contains(name, StringComparison.OrdinalIgnoreCase))
                 {
-                    referents.Add(new CharacterReference(id, name));
+                    referents.Add(new CharacterReference(id, name, IsMinor: minorIds.Contains(id)));
                     seen.Add(id);
                 }
             }

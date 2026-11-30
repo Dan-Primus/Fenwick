@@ -8,10 +8,11 @@ public interface IDirectReferentDetector
     MinorReferent? FindDirectMinorReference(string input, IReadOnlyList<MinorReferent> roster);
 }
 
-/// <summary>Resolves a pronoun/possessive in the input to a recently referenced character.</summary>
+/// <summary>Resolves a pronoun/possessive in the input to a recently referenced character.
+/// Async because an implementation may call a model; implementations must be fail-safe.</summary>
 public interface ICoreferenceResolver
 {
-    CharacterReference? Resolve(string input, SceneContext scene);
+    Task<CharacterReference?> ResolveAsync(string input, SceneContext scene, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -77,14 +78,15 @@ public static class Pronouns
 /// </summary>
 public sealed class RecencyCoreferenceResolver : ICoreferenceResolver
 {
-    public CharacterReference? Resolve(string input, SceneContext scene)
+    public Task<CharacterReference?> ResolveAsync(
+        string input, SceneContext scene, CancellationToken cancellationToken = default)
     {
         if (!Pronouns.ContainsPronoun(input) || scene.RecentReferents.Count == 0)
         {
-            return null;
+            return Task.FromResult<CharacterReference?>(null);
         }
 
         // RecentReferents is most-recent-first.
-        return scene.RecentReferents[0];
+        return Task.FromResult<CharacterReference?>(scene.RecentReferents[0]);
     }
 }
