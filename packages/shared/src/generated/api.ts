@@ -101,7 +101,8 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        ContentRating: number;
+        /** @enum {unknown} */
+        ContentRating: "G" | "PG" | "PG13" | "R";
         CreateSessionRequest: {
             /** Format: uuid */
             townId: null | string;

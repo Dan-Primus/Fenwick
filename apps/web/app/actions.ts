@@ -16,21 +16,21 @@ export type HelloSessionResult =
 export async function createHelloSession(): Promise<HelloSessionResult> {
   const client = createFenwickClient(API_BASE_URL);
 
-  const created = await client.POST("/api/Sessions", {
+  const { data: created, response: createRes } = await client.POST("/api/Sessions", {
     body: { townId: null, contentRating: "PG13", commercialMode: false },
   });
 
-  if (created.error || !created.data) {
-    return { ok: false, error: `Create failed (HTTP ${created.response.status})` };
+  if (!created) {
+    return { ok: false, error: `Create failed (HTTP ${createRes.status})` };
   }
 
-  const readBack = await client.GET("/api/Sessions/{sessionId}", {
-    params: { path: { sessionId: created.data.sessionId! } },
+  const { data: readBack, response: readRes } = await client.GET("/api/Sessions/{sessionId}", {
+    params: { path: { sessionId: created.sessionId! } },
   });
 
-  if (readBack.error || !readBack.data) {
-    return { ok: false, error: `Read-back failed (HTTP ${readBack.response.status})` };
+  if (!readBack) {
+    return { ok: false, error: `Read-back failed (HTTP ${readRes.status})` };
   }
 
-  return { ok: true, created: created.data, readBack: readBack.data };
+  return { ok: true, created, readBack };
 }
