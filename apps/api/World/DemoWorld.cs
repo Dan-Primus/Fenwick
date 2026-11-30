@@ -103,14 +103,8 @@ public static class DemoWorld
             LockedDescription = "Alice, a ten-year-old who lives up the lane. She appears only in conversation.",
             Age = 10,
             CreatedAt = now,
-            UpdatedAt = now,
-            RatingRules = new CharacterRatingRules
-            {
-                CharacterRatingRulesId = Guid.NewGuid(),
-                MinAge = 0,
-                InteractionFloor = InteractionFloor.G,
-                ReferenceOnly = true
-            }
+            UpdatedAt = now
+            // No hand-set rules: the deterministic rule-derivation pipeline locks her down from her age.
         }
     ];
 }
