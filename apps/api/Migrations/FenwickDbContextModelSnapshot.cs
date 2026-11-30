@@ -403,6 +403,29 @@ namespace Fenwick.Api.Migrations
                     b.ToTable("SessionClones");
                 });
 
+            modelBuilder.Entity("Fenwick.Api.Domain.SessionMemoryDigest", b =>
+                {
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CharacterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SummarizedThroughTurnIndex")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("SessionId", "CharacterId");
+
+                    b.ToTable("SessionMemoryDigests");
+                });
+
             modelBuilder.Entity("Fenwick.Api.Domain.SessionModes", b =>
                 {
                     b.Property<Guid>("SessionId")

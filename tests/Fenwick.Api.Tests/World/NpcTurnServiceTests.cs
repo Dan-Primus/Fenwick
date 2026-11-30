@@ -4,6 +4,7 @@ using Fenwick.Api.Inference;
 using Fenwick.Api.Safety;
 using Fenwick.Api.World;
 using Fenwick.Api.World.Events;
+using Fenwick.Api.World.Memory;
 using Fenwick.Api.World.Presence;
 using Microsoft.EntityFrameworkCore;
 
@@ -91,7 +92,8 @@ public class NpcTurnServiceTests
             new WeightedEventSpawner(),
             new DemoScheduleProvider(),
             new DemoEventTableProvider());
-        return new NpcTurnService(db, minorSafety, new PromptAssembler(), worldState, inference);
+        var summarizer = new MemorySummarizer(db, inference);
+        return new NpcTurnService(db, minorSafety, new PromptAssembler(), worldState, summarizer, inference);
     }
 
     [Fact]

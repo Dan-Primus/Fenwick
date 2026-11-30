@@ -1,4 +1,5 @@
 using Fenwick.Api.World.Events;
+using Fenwick.Api.World.Memory;
 using Fenwick.Api.World.Presence;
 
 namespace Fenwick.Api.World;
@@ -18,6 +19,7 @@ public static class WorldServiceCollectionExtensions
 
         services.AddSingleton<PromptAssembler>();
         services.AddScoped<WorldStateService>();
+        services.AddScoped<MemorySummarizer>();
         services.AddScoped<NpcTurnService>();
 
         return services;

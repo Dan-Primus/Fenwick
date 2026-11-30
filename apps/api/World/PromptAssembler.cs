@@ -13,7 +13,8 @@ public sealed record PromptContext(
     Character Character,
     IReadOnlyList<ConversationTurn> RecentTurns,
     string PlayerInput,
-    string? SceneDescription = null);
+    string? SceneDescription = null,
+    string? MemoryDigest = null);
 
 /// <summary>Speaker label used to tag the player's turns in persisted memory.</summary>
 public static class Speakers
@@ -38,11 +39,16 @@ public sealed class PromptAssembler
         system.AppendLine($"You are {context.Character.Name}.");
         system.AppendLine(context.Character.LockedDescription);
 
-        if (!string.IsNullOrWhiteSpace(context.Character.MemoryDigest))
+        // Prefer the session-scoped digest; fall back to any digest on the character row itself.
+        var memoryDigest = !string.IsNullOrWhiteSpace(context.MemoryDigest)
+            ? context.MemoryDigest
+            : context.Character.MemoryDigest;
+
+        if (!string.IsNullOrWhiteSpace(memoryDigest))
         {
             system.AppendLine();
             system.AppendLine("What you remember so far:");
-            system.AppendLine(context.Character.MemoryDigest);
+            system.AppendLine(memoryDigest);
         }
 
         if (!string.IsNullOrWhiteSpace(context.SceneDescription))

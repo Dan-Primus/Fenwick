@@ -1,6 +1,7 @@
 using Fenwick.Api.Data;
 using Fenwick.Api.Domain;
 using Fenwick.Api.Safety;
+using Fenwick.Api.World.Memory;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fenwick.Api.World;
@@ -17,9 +18,10 @@ public sealed class NpcTurnService(
     MinorSafetyService minorSafety,
     PromptAssembler promptAssembler,
     WorldStateService worldState,
+    MemorySummarizer memorySummarizer,
     Inference.IInferenceClient inference)
 {
-    private const int RecentTurnWindow = 8;
+    private const int RecentTurnWindow = MemorySummarizer.RecentTurnWindow;
 
     public async Task<NpcTurnResult> TakeTurnAsync(
         Guid sessionId,
@@ -70,8 +72,11 @@ public sealed class NpcTurnService(
             .Select(m => new ConversationTurn(m.Speaker ?? character.Name, m.Content))
             .ToList();
 
+        // Memory that has aged out of the verbatim window lives in the rolling digest.
+        var memoryDigest = await memorySummarizer.GetDigestAsync(sessionId, characterId, cancellationToken);
+
         var messages = promptAssembler.Assemble(
-            new PromptContext(rating, character, recentTurns, input, sceneDescription));
+            new PromptContext(rating, character, recentTurns, input, sceneDescription, memoryDigest));
         var reply = await inference.CompleteAsync(messages, cancellationToken);
 
         // ---- Append to memory (append-only) and advance the world clock ----
@@ -83,6 +88,11 @@ public sealed class NpcTurnService(
         session.LastActiveAt = now;
         session.Tick += 1;
         await db.SaveChangesAsync(cancellationToken);
+
+        // Fold any exchanges that have now aged out of the verbatim window into the rolling digest.
+        // Synchronous for P1 (a no-op until a full batch has aged out); in production this is a
+        // background job so the player's turn never waits on the compression call.
+        await memorySummarizer.SummarizeIfDueAsync(sessionId, characterId, cancellationToken);
 
         return new NpcTurnResult(false, null, reply, character.Name);
     }

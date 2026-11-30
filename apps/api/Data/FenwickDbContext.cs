@@ -17,6 +17,7 @@ public class FenwickDbContext(DbContextOptions<FenwickDbContext> options)
     public DbSet<Session> Sessions => Set<Session>();
     public DbSet<SessionModes> SessionModes => Set<SessionModes>();
     public DbSet<MemoryEvent> MemoryEvents => Set<MemoryEvent>();
+    public DbSet<SessionMemoryDigest> SessionMemoryDigests => Set<SessionMemoryDigest>();
     public DbSet<MinorSafetyAuditEvent> MinorSafetyAuditEvents => Set<MinorSafetyAuditEvent>();
 
     // --- Stub tables (shape settled now; logic lands in P3/P5) ---
@@ -74,6 +75,12 @@ public class FenwickDbContext(DbContextOptions<FenwickDbContext> options)
             e.HasIndex(m => new { m.SessionId, m.CharacterId, m.TurnIndex });
             e.HasOne(m => m.Session).WithMany().HasForeignKey(m => m.SessionId);
             e.HasOne(m => m.Character).WithMany().HasForeignKey(m => m.CharacterId);
+        });
+
+        // The digest is one row per (session, character) — shared composite PK.
+        builder.Entity<SessionMemoryDigest>(e =>
+        {
+            e.HasKey(d => new { d.SessionId, d.CharacterId });
         });
 
         builder.Entity<MinorSafetyAuditEvent>(e =>
