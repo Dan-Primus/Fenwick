@@ -15,6 +15,10 @@ public sealed class ImageGenerationOptions
     /// <summary>Checkpoint file name as ComfyUI sees it. Must match the installed base model.</summary>
     public string Checkpoint { get; set; } = "sd_xl_base_1.0.safetensors";
 
+    /// <summary>Base-model family of the backend (e.g. sdxl/flux/pony). A LoRA may only be used when
+    /// its own base model matches this.</summary>
+    public string BaseModel { get; set; } = "sdxl";
+
     public int Steps { get; set; } = 25;
 
     public double CfgScale { get; set; } = 7.0;
