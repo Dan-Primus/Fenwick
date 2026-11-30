@@ -67,14 +67,15 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: "npm"
 
       - name: Install (workspaces)
-        # Using `npm install` rather than `npm ci`: the lockfile is generated on Windows and,
-        # due to npm's cross-platform optional-deps bug (npm/cli#4828), omits Linux/macOS native
-        # binaries (e.g. lightningcss) that Tailwind v4 needs. `npm install` re-resolves the
-        # platform-correct native dep on the runner.
-        run: npm install --no-audit --no-fund
+        # The lockfile is generated on Windows and, due to npm's cross-platform optional-deps
+        # bug (npm/cli#4828), pins only the win32 native binaries — so neither `npm ci` nor
+        # `npm install` will fetch the Linux ones (lightningcss / @tailwindcss/oxide) that
+        # Tailwind v4 needs. Removing the lockfile forces a fresh, platform-correct resolve.
+        run: |
+          rm -f package-lock.json
+          npm install --no-audit --no-fund
 
       - name: Lint
         run: npm run lint:web
