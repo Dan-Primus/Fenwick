@@ -1,0 +1,36 @@
+namespace Fenwick.Api.Media;
+
+/// <summary>Registers image-prompt assembly and the ComfyUI generation client.</summary>
+public static class MediaServiceCollectionExtensions
+{
+    public static IServiceCollection AddImageGeneration(this IServiceCollection services, IConfiguration config)
+    {
+        services.Configure<ImageGenerationOptions>(config.GetSection(ImageGenerationOptions.SectionName));
+        services.PostConfigure<ImageGenerationOptions>(options =>
+        {
+            var envBaseUrl = Environment.GetEnvironmentVariable("COMFYUI_BASE_URL");
+            if (!string.IsNullOrWhiteSpace(envBaseUrl))
+            {
+                options.BaseUrl = envBaseUrl;
+            }
+        });
+
+        // Stateless deterministic collaborators.
+        services.AddSingleton<ImagePromptAssembler>();
+        services.AddSingleton<ComfyWorkflowBuilder>();
+
+        var baseUrl = (Environment.GetEnvironmentVariable("COMFYUI_BASE_URL")
+            ?? config[$"{ImageGenerationOptions.SectionName}:BaseUrl"]
+            ?? "http://127.0.0.1:8188").TrimEnd('/') + "/";
+
+        services.AddHttpClient<IImageGenerationClient, ComfyUiImageGenerationClient>(client =>
+        {
+            client.BaseAddress = new Uri(baseUrl);
+            // Generous ceiling; a single generation can take a while. The client polls within its
+            // own configured deadline, so this is only a hard backstop.
+            client.Timeout = TimeSpan.FromMinutes(5);
+        });
+
+        return services;
+    }
+}

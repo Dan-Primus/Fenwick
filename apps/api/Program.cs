@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Fenwick.Api.Data;
 using Fenwick.Api.Inference;
+using Fenwick.Api.Media;
 using Fenwick.Api.Safety;
 using Fenwick.Api.World;
 using Microsoft.EntityFrameworkCore;
@@ -64,6 +65,10 @@ builder.Services.AddHttpClient<IInferenceClient, OllamaInferenceClient>(client =
 
 // Deterministic world engine (presence, events, role inversion) + the NPC turn loop.
 builder.Services.AddWorldEngine();
+
+// Image generation (ComfyUI in dev → hosted backend in prod). Render gate + prompt assembly are
+// deterministic; only the generation call leaves the process.
+builder.Services.AddImageGeneration(builder.Configuration);
 
 var app = builder.Build();
 
