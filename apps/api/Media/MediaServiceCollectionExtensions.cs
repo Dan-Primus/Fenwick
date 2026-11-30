@@ -32,6 +32,9 @@ public static class MediaServiceCollectionExtensions
         // LoRA governance: base-model + commercial-clearance gating for Pipeline A.
         services.AddScoped<LoraGovernanceService>();
 
+        // The on-demand portrait orchestrator chaining the whole pipeline.
+        services.AddScoped<CharacterRenderService>();
+
         var baseUrl = (Environment.GetEnvironmentVariable("COMFYUI_BASE_URL")
             ?? config[$"{ImageGenerationOptions.SectionName}:BaseUrl"]
             ?? "http://127.0.0.1:8188").TrimEnd('/') + "/";

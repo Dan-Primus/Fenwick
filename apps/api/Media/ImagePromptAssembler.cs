@@ -25,7 +25,15 @@ public sealed record ImagePrompt(
     string Negative,
     RenderPipeline Pipeline,
     Guid? LoraId,
-    string? SeedImagePath);
+    string? SeedImagePath)
+{
+    /// <summary>
+    /// The resolved LoRA file name to load, set by <see cref="LoraGovernanceService"/> after the
+    /// assembler runs. The workflow builder uses this (not the id) for the LoRA node, and requires it
+    /// whenever <see cref="Pipeline"/> is <see cref="RenderPipeline.Lora"/> — governance must run first.
+    /// </summary>
+    public string? LoraName { get; init; }
+}
 
 /// <summary>Thrown when prompt assembly is attempted for a subject the render gate refuses.</summary>
 public sealed class RenderRefusedException(string message) : Exception(message);

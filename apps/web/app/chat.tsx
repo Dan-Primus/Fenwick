@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { startChat, sendTurn, getPresence, type NpcInfo, type Presence } from "./actions";
+import { startChat, sendTurn, getPresence, renderPortrait, type NpcInfo, type Presence } from "./actions";
 
 type Message =
   | { kind: "player"; text: string }
@@ -15,7 +15,9 @@ export function Chat() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [presence, setPresence] = useState<Presence | null>(null);
+  const [portrait, setPortrait] = useState<{ dataUrl: string | null; note: string | null }>({ dataUrl: null, note: null });
   const [isSending, startSending] = useTransition();
+  const [isRendering, startRendering] = useTransition();
   const [resetKey, setResetKey] = useState(0);
   const transcriptRef = useRef<HTMLDivElement>(null);
 
@@ -47,7 +49,25 @@ export function Chat() {
     setSessionId(null);
     setInput("");
     setPresence(null);
+    setPortrait({ dataUrl: null, note: null });
     setResetKey((k) => k + 1);
+  }
+
+  function showPortrait() {
+    if (!sessionId || !npc || isRendering) return;
+    setPortrait({ dataUrl: null, note: null });
+    startRendering(async () => {
+      const result = await renderPortrait(sessionId, npc.id);
+      if (!result.ok) {
+        setPortrait({ dataUrl: null, note: result.error });
+        return;
+      }
+      if (!result.approved) {
+        setPortrait({ dataUrl: null, note: `Portrait ${result.status.toLowerCase()} — not available to show.` });
+        return;
+      }
+      setPortrait({ dataUrl: result.dataUrl, note: null });
+    });
   }
 
   useEffect(() => {
@@ -98,13 +118,37 @@ export function Chat() {
           <h2 className="text-sm font-semibold">{npc ? npc.name : "Connecting…"}</h2>
           <p className="text-xs opacity-60">Fenwick general store · PG session</p>
         </div>
-        <button
-          onClick={restart}
-          className="rounded-md border border-black/10 dark:border-white/20 px-2.5 py-1 text-xs opacity-80 hover:opacity-100"
-        >
-          New conversation
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={showPortrait}
+            disabled={!npc || isRendering}
+            className="rounded-md border border-black/10 dark:border-white/20 px-2.5 py-1 text-xs opacity-80 hover:opacity-100 disabled:opacity-40"
+          >
+            {isRendering ? "Rendering…" : "Portrait"}
+          </button>
+          <button
+            onClick={restart}
+            className="rounded-md border border-black/10 dark:border-white/20 px-2.5 py-1 text-xs opacity-80 hover:opacity-100"
+          >
+            New conversation
+          </button>
+        </div>
       </header>
+
+      {(portrait.dataUrl || portrait.note || isRendering) && (
+        <div className="flex items-center gap-3 border-b border-black/10 dark:border-white/15 px-5 py-3 text-xs">
+          {isRendering && <p className="opacity-60">Rendering {npc?.name}’s portrait…</p>}
+          {!isRendering && portrait.dataUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={portrait.dataUrl}
+              alt={`${npc?.name ?? "NPC"} portrait`}
+              className="h-40 w-40 rounded-lg object-cover border border-black/10 dark:border-white/15"
+            />
+          )}
+          {!isRendering && portrait.note && <p className="opacity-60 italic">{portrait.note}</p>}
+        </div>
+      )}
 
       {presence && (
         <div className="border-b border-black/10 dark:border-white/15 bg-black/[.02] dark:bg-white/[.03] px-5 py-2 text-xs">

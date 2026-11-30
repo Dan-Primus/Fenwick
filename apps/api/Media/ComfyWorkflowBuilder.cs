@@ -32,12 +32,15 @@ public sealed class ComfyWorkflowBuilder
         var clipNode = "4";
         var clipIndex = 1;
 
-        if (prompt.Pipeline == RenderPipeline.Lora && prompt.LoraId is { } loraId)
+        if (prompt.Pipeline == RenderPipeline.Lora)
         {
+            var loraName = prompt.LoraName
+                ?? throw new InvalidOperationException(
+                    "A LoRA-pipeline prompt needs a resolved LoraName — run LoRA governance first.");
+
             graph["10"] = Node("LoraLoader", new JsonObject
             {
-                // Resolved to the real file name by the LoRA-governance step; the id is the stand-in.
-                ["lora_name"] = loraId.ToString(),
+                ["lora_name"] = loraName,
                 ["strength_model"] = options.LoraStrength,
                 ["strength_clip"] = options.LoraStrength,
                 ["model"] = Link("4", 0),

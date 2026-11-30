@@ -38,19 +38,30 @@ public class ComfyWorkflowBuilderTests
     }
 
     [Fact]
-    public void Lora_SplicesALoraLoaderBetweenTheCheckpointAndTheSampler()
+    public void Lora_SplicesALoraLoaderWithTheResolvedFileName()
     {
-        var loraId = Guid.NewGuid();
-        var prompt = new ImagePrompt(Guid.NewGuid(), "pos", "neg", RenderPipeline.Lora, loraId, null);
+        var prompt = new ImagePrompt(Guid.NewGuid(), "pos", "neg", RenderPipeline.Lora, Guid.NewGuid(), null)
+        {
+            LoraName = "mabel.safetensors"
+        };
 
         var graph = new ComfyWorkflowBuilder().Build(prompt, Options, seed: 1);
 
         Assert.Equal("LoraLoader", ClassType(graph, "10"));
-        Assert.Equal(loraId.ToString(), graph["10"]!["inputs"]!["lora_name"]!.GetValue<string>());
+        Assert.Equal("mabel.safetensors", graph["10"]!["inputs"]!["lora_name"]!.GetValue<string>());
 
         // Model and CLIP now flow through the LoRA node, not the checkpoint directly.
         Assert.Equal("10", graph["3"]!["inputs"]!["model"]![0]!.GetValue<string>());
         Assert.Equal("10", graph["6"]!["inputs"]!["clip"]![0]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void LoraPipeline_WithoutAResolvedName_Throws()
+    {
+        // Pipeline is Lora but governance has not set LoraName — a programming error, caught early.
+        var prompt = new ImagePrompt(Guid.NewGuid(), "pos", "neg", RenderPipeline.Lora, Guid.NewGuid(), null);
+
+        Assert.Throws<InvalidOperationException>(() => new ComfyWorkflowBuilder().Build(prompt, Options, seed: 1));
     }
 
     [Fact]

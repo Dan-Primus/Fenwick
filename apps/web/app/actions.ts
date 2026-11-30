@@ -75,6 +75,42 @@ export async function sendTurn(
   };
 }
 
+export type PortraitResult =
+  | { ok: true; approved: boolean; status: string; dataUrl: string | null }
+  | { ok: false; error: string };
+
+/**
+ * Renders (or reuses) an NPC's portrait. The full P3 pipeline runs server-side: render gate →
+ * prompt → LoRA governance → generation → stage → moderation. Only an approved image comes back,
+ * and its bytes are fetched here and inlined as a data URL so the browser never calls the API directly.
+ */
+export async function renderPortrait(sessionId: string, characterId: string): Promise<PortraitResult> {
+  const client = createFenwickClient(API_BASE_URL);
+
+  const { data, response } = await client.POST(
+    "/api/sessions/{sessionId}/characters/{characterId}/portrait",
+    { params: { path: { sessionId, characterId } } },
+  );
+
+  if (!data) {
+    // 502 means the image backend (ComfyUI) is unreachable; everything else is a plain failure.
+    const hint = response.status === 502 ? "image backend unavailable" : `HTTP ${response.status}`;
+    return { ok: false, error: `Couldn’t render a portrait (${hint})` };
+  }
+
+  if (!data.approved || !data.imageAssetId) {
+    return { ok: true, approved: false, status: data.status ?? "pending", dataUrl: null };
+  }
+
+  const imageRes = await fetch(`${API_BASE_URL}/api/images/${data.imageAssetId}`);
+  if (!imageRes.ok) {
+    return { ok: false, error: `Couldn’t fetch the portrait (HTTP ${imageRes.status})` };
+  }
+  const bytes = Buffer.from(await imageRes.arrayBuffer());
+  const mime = imageRes.headers.get("content-type") ?? "image/png";
+  return { ok: true, approved: true, status: data.status ?? "Approved", dataUrl: `data:${mime};base64,${bytes.toString("base64")}` };
+}
+
 /** Deterministic "who's here" query — occupancy + the current town happening at the session's tick. */
 export async function getPresence(sessionId: string): Promise<Presence | null> {
   const client = createFenwickClient(API_BASE_URL);

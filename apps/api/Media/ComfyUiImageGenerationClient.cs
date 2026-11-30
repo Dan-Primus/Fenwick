@@ -22,10 +22,18 @@ public sealed class ComfyUiImageGenerationClient(
         ArgumentNullException.ThrowIfNull(prompt);
 
         var seed = Random.Shared.NextInt64(0, long.MaxValue);
+        // Build first — a NotSupported pipeline must surface as-is, not as a backend error.
         var graph = workflowBuilder.Build(prompt, _options, seed);
 
-        var promptId = await SubmitAsync(graph, cancellationToken);
-        return await PollForImageAsync(promptId, cancellationToken);
+        try
+        {
+            var promptId = await SubmitAsync(graph, cancellationToken);
+            return await PollForImageAsync(promptId, cancellationToken);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new ImageGenerationException("ComfyUI is unreachable.", ex);
+        }
     }
 
     private async Task<string> SubmitAsync(JsonObject graph, CancellationToken cancellationToken)
