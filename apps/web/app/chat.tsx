@@ -15,23 +15,36 @@ export function Chat() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isSending, startSending] = useTransition();
+  const [resetKey, setResetKey] = useState(0);
   const transcriptRef = useRef<HTMLDivElement>(null);
 
-  async function begin() {
+  // Load (or reload) the NPC. The effect awaits before any setState so it never updates state
+  // synchronously during render (react-hooks/set-state-in-effect); the reset button re-keys it.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const result = await startChat();
+      if (cancelled) return;
+      if (!result.ok) {
+        setStartError(result.error);
+        return;
+      }
+      setSessionId(result.sessionId);
+      setNpc(result.character);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [resetKey]);
+
+  function restart() {
     setStartError(null);
     setMessages([]);
-    const result = await startChat();
-    if (!result.ok) {
-      setStartError(result.error);
-      return;
-    }
-    setSessionId(result.sessionId);
-    setNpc(result.character);
+    setNpc(null);
+    setSessionId(null);
+    setInput("");
+    setResetKey((k) => k + 1);
   }
-
-  useEffect(() => {
-    void begin();
-  }, []);
 
   useEffect(() => {
     transcriptRef.current?.scrollTo({ top: transcriptRef.current.scrollHeight, behavior: "smooth" });
@@ -65,7 +78,7 @@ export function Chat() {
     return (
       <div className="w-full max-w-xl rounded-xl border border-black/10 dark:border-white/15 p-6">
         <p className="text-sm text-red-600 dark:text-red-400">Couldn’t start: {startError}</p>
-        <button onClick={() => void begin()} className="mt-3 rounded-md border px-3 py-1.5 text-sm">
+        <button onClick={restart} className="mt-3 rounded-md border px-3 py-1.5 text-sm">
           Retry
         </button>
       </div>
@@ -80,7 +93,7 @@ export function Chat() {
           <p className="text-xs opacity-60">Fenwick general store · PG session</p>
         </div>
         <button
-          onClick={() => void begin()}
+          onClick={restart}
           className="rounded-md border border-black/10 dark:border-white/20 px-2.5 py-1 text-xs opacity-80 hover:opacity-100"
         >
           New conversation
