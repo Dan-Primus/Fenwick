@@ -8,7 +8,7 @@ on:
 
 jobs:
   api:
-    name: API (build + migrations)
+    name: API (build + test + migrations)
     runs-on: ubuntu-latest
 
     services:
@@ -40,13 +40,13 @@ jobs:
           dotnet-version: "10.0.x"
 
       - name: Restore
-        run: dotnet restore apps/api/Fenwick.Api.csproj
+        run: dotnet restore Fenwick.sln
 
       - name: Build
-        run: dotnet build apps/api/Fenwick.Api.csproj --no-restore -c Release
+        run: dotnet build Fenwick.sln --no-restore -c Release
 
-      # - name: Test            # lights up when P1 adds the safety-gate test project
-      #   run: dotnet test -c Release
+      - name: Test
+        run: dotnet test Fenwick.sln --no-build -c Release
 
       - name: Install EF tool
         run: |

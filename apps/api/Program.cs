@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Fenwick.Api.Data;
+using Fenwick.Api.Safety;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -25,6 +26,9 @@ builder.Services.AddDbContext<FenwickDbContext>(options =>
 builder.Services
     .AddIdentityCore<ApplicationUser>()
     .AddEntityFrameworkStores<FenwickDbContext>();
+
+// The minor-safety input gate (§4.5) — config-immune, runs ahead of any rating filter.
+builder.Services.AddMinorSafety();
 
 var app = builder.Build();
 
