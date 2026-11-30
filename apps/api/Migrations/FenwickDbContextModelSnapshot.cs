@@ -352,6 +352,41 @@ namespace Fenwick.Api.Migrations
                     b.ToTable("MinorSafetyAuditEvents");
                 });
 
+            modelBuilder.Entity("Fenwick.Api.Domain.RenderJob", b =>
+                {
+                    b.Property<Guid>("RenderJobId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CharacterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("ImageAssetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("RenderJobId");
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.ToTable("RenderJobs");
+                });
+
             modelBuilder.Entity("Fenwick.Api.Domain.Session", b =>
                 {
                     b.Property<Guid>("SessionId")

@@ -34,6 +34,12 @@ public static class MediaServiceCollectionExtensions
 
         // The on-demand portrait orchestrator chaining the whole pipeline.
         services.AddScoped<CharacterRenderService>();
+        services.AddScoped<IPortraitRenderer>(sp => sp.GetRequiredService<CharacterRenderService>());
+
+        // Async render jobs (P4): a durable queue drained by an in-process background worker.
+        services.AddScoped<RenderJobService>();
+        services.AddScoped<RenderJobProcessor>();
+        services.AddHostedService<PortraitRenderWorker>();
 
         var baseUrl = (Environment.GetEnvironmentVariable("COMFYUI_BASE_URL")
             ?? config[$"{ImageGenerationOptions.SectionName}:BaseUrl"]

@@ -9,38 +9,56 @@ namespace Fenwick.Api.Controllers;
 /// asset.
 /// </summary>
 [ApiController]
-public class ImagesController(CharacterRenderService render, ImageAssetService assets) : ControllerBase
+public class ImagesController(
+    CharacterRenderService render, RenderJobService renderJobs, ImageAssetService assets) : ControllerBase
 {
+    /// <summary>
+    /// Requests a portrait. Returns an already-approved one immediately (200), or enqueues an async
+    /// render job and returns its handle (202) to poll via <see cref="RenderJob"/>. A minor is refused
+    /// (403) before any job is created.
+    /// </summary>
     [HttpPost("api/sessions/{sessionId:guid}/characters/{characterId:guid}/portrait")]
-    [ProducesResponseType(typeof(PortraitResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PortraitRequestResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PortraitRequestResponse), StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status502BadGateway)]
-    public async Task<ActionResult<PortraitResponse>> Portrait(
+    public async Task<ActionResult<PortraitRequestResponse>> Portrait(
         Guid sessionId, Guid characterId, CancellationToken cancellationToken)
     {
+        PortraitPreflight preflight;
         try
         {
-            var result = await render.RenderPortraitAsync(sessionId, characterId, cancellationToken);
-            return new PortraitResponse(result.ImageAssetId, result.Status.ToString(), result.Approved);
-        }
-        catch (RenderRefusedException ex)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, ex.Message);
+            preflight = await render.PreflightAsync(sessionId, characterId, cancellationToken);
         }
         catch (KeyNotFoundException ex)
         {
             return NotFound(ex.Message);
         }
-        catch (NotSupportedException ex)
+
+        if (preflight.Refused)
         {
-            return StatusCode(StatusCodes.Status501NotImplemented, ex.Message);
+            return StatusCode(StatusCodes.Status403Forbidden, preflight.RefusalReason);
         }
-        catch (ImageGenerationException ex)
+
+        if (preflight.Ready)
         {
-            // The image backend (ComfyUI) failed or was unreachable.
-            return StatusCode(StatusCodes.Status502BadGateway, ex.Message);
+            return Ok(new PortraitRequestResponse(true, preflight.ApprovedImageAssetId, null));
         }
+
+        var job = await renderJobs.EnqueueAsync(sessionId, characterId, cancellationToken);
+        return Accepted(new PortraitRequestResponse(false, null, job.RenderJobId));
+    }
+
+    /// <summary>Polls an async render job.</summary>
+    [HttpGet("api/render-jobs/{renderJobId:guid}")]
+    [ProducesResponseType(typeof(RenderJobResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<RenderJobResponse>> GetJob(Guid renderJobId, CancellationToken cancellationToken)
+    {
+        var job = await renderJobs.GetAsync(renderJobId, cancellationToken);
+        return job is null
+            ? NotFound()
+            : new RenderJobResponse(job.Status.ToString(), job.ImageAssetId, job.Error);
     }
 
     [HttpGet("api/images/{imageAssetId:guid}")]
@@ -53,5 +71,8 @@ public class ImagesController(CharacterRenderService render, ImageAssetService a
     }
 }
 
-/// <summary>Portrait render result returned to the client.</summary>
-public record PortraitResponse(Guid ImageAssetId, string Status, bool Approved);
+/// <summary>Response to a portrait request: a ready image, or a job handle to poll.</summary>
+public record PortraitRequestResponse(bool Ready, Guid? ImageAssetId, Guid? RenderJobId);
+
+/// <summary>Async render-job status.</summary>
+public record RenderJobResponse(string Status, Guid? ImageAssetId, string? Error);

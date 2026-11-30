@@ -81,9 +81,20 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "text/plain": components["schemas"]["PortraitResponse"];
-                        "application/json": components["schemas"]["PortraitResponse"];
-                        "text/json": components["schemas"]["PortraitResponse"];
+                        "text/plain": components["schemas"]["PortraitRequestResponse"];
+                        "application/json": components["schemas"]["PortraitRequestResponse"];
+                        "text/json": components["schemas"]["PortraitRequestResponse"];
+                    };
+                };
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PortraitRequestResponse"];
+                        "application/json": components["schemas"]["PortraitRequestResponse"];
+                        "text/json": components["schemas"]["PortraitRequestResponse"];
                     };
                 };
                 /** @description Forbidden */
@@ -108,15 +119,58 @@ export interface paths {
                         "text/json": components["schemas"]["ProblemDetails"];
                     };
                 };
-                /** @description Bad Gateway */
-                502: {
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/render-jobs/{renderJobId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    renderJobId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["RenderJobResponse"];
+                        "application/json": components["schemas"]["RenderJobResponse"];
+                        "text/json": components["schemas"]["RenderJobResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
                 };
             };
         };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -414,11 +468,12 @@ export interface components {
             contentRating: components["schemas"]["ContentRating"];
             commercialMode: boolean;
         };
-        PortraitResponse: {
+        PortraitRequestResponse: {
+            ready: boolean;
             /** Format: uuid */
-            imageAssetId: string;
-            status: string;
-            approved: boolean;
+            imageAssetId: null | string;
+            /** Format: uuid */
+            renderJobId: null | string;
         };
         PresenceResponse: {
             locationName: string;
@@ -436,6 +491,12 @@ export interface components {
             status?: null | number | string;
             detail?: null | string;
             instance?: null | string;
+        };
+        RenderJobResponse: {
+            status: string;
+            /** Format: uuid */
+            imageAssetId: null | string;
+            error: null | string;
         };
         SessionResponse: {
             /** Format: uuid */

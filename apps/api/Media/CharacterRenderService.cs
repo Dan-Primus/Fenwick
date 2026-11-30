@@ -11,6 +11,21 @@ public sealed record PortraitResult(Guid ImageAssetId, ImageStatus Status)
 }
 
 /// <summary>
+/// Cheap, synchronous checks done at request time, before enqueuing a render: whether the subject is
+/// renderable at all, and whether an approved portrait already exists to return immediately.
+/// </summary>
+public sealed record PortraitPreflight(bool Refused, string? RefusalReason, Guid? ApprovedImageAssetId)
+{
+    public bool Ready => ApprovedImageAssetId is not null;
+}
+
+/// <summary>Runs the full synchronous portrait pipeline. The async worker calls this.</summary>
+public interface IPortraitRenderer
+{
+    Task<PortraitResult> RenderPortraitAsync(Guid sessionId, Guid characterId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
 /// Orchestrates an on-demand character portrait (P3), chaining every P3 piece in order: the
 /// config-immune <see cref="RenderPolicy"/> gate, deterministic prompt assembly, LoRA governance,
 /// generation, staging, and moderation. A minor is refused before anything runs; an already-approved
@@ -22,8 +37,37 @@ public sealed class CharacterRenderService(
     LoraGovernanceService loraGovernance,
     IImageGenerationClient generation,
     ImageAssetService assets,
-    ImageModerationService moderation)
+    ImageModerationService moderation) : IPortraitRenderer
 {
+    /// <summary>
+    /// Request-time checks with no generation: confirms the session and character exist, applies the
+    /// render gate (so a minor is refused immediately), and returns an existing approved portrait if
+    /// one is already available. Used by the endpoint to decide whether to enqueue a job.
+    /// </summary>
+    public async Task<PortraitPreflight> PreflightAsync(
+        Guid sessionId, Guid characterId, CancellationToken cancellationToken = default)
+    {
+        _ = await db.Sessions.AsNoTracking().FirstOrDefaultAsync(s => s.SessionId == sessionId, cancellationToken)
+            ?? throw new KeyNotFoundException($"Session {sessionId} not found.");
+
+        var character = await db.Characters.Include(c => c.RatingRules).AsNoTracking()
+            .FirstOrDefaultAsync(c => c.CharacterId == characterId, cancellationToken)
+            ?? throw new KeyNotFoundException($"Character {characterId} not found.");
+
+        var decision = RenderPolicy.Evaluate(RenderSubject.From(character));
+        if (!decision.Allowed)
+        {
+            return new PortraitPreflight(true, decision.Reason, null);
+        }
+
+        var existing = await db.ImageAssets.AsNoTracking()
+            .Where(a => a.CharacterId == characterId && a.Status == ImageStatus.Approved)
+            .OrderByDescending(a => a.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return new PortraitPreflight(false, null, existing?.ImageAssetId);
+    }
+
     public async Task<PortraitResult> RenderPortraitAsync(
         Guid sessionId, Guid characterId, CancellationToken cancellationToken = default)
     {

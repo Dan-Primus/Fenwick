@@ -79,10 +79,20 @@ export type PortraitResult =
   | { ok: true; approved: boolean; status: string; dataUrl: string | null }
   | { ok: false; error: string };
 
+/** Fetches an approved image's bytes and inlines them as a data URL (the browser never calls the API). */
+async function fetchApprovedImage(imageAssetId: string): Promise<string | null> {
+  const res = await fetch(`${API_BASE_URL}/api/images/${imageAssetId}`);
+  if (!res.ok) return null;
+  const bytes = Buffer.from(await res.arrayBuffer());
+  const mime = res.headers.get("content-type") ?? "image/png";
+  return `data:${mime};base64,${bytes.toString("base64")}`;
+}
+
 /**
- * Renders (or reuses) an NPC's portrait. The full P3 pipeline runs server-side: render gate →
- * prompt → LoRA governance → generation → stage → moderation. Only an approved image comes back,
- * and its bytes are fetched here and inlined as a data URL so the browser never calls the API directly.
+ * Requests an NPC's portrait. The API renders asynchronously (P4): it returns an already-approved
+ * portrait immediately, or enqueues a render job that a background worker processes while we poll it
+ * here. The full P3 pipeline (gate → prompt → LoRA governance → generate → stage → moderation) runs
+ * server-side; only an approved image's bytes come back, inlined so the browser never hits the API.
  */
 export async function renderPortrait(sessionId: string, characterId: string): Promise<PortraitResult> {
   const client = createFenwickClient(API_BASE_URL);
@@ -93,22 +103,43 @@ export async function renderPortrait(sessionId: string, characterId: string): Pr
   );
 
   if (!data) {
-    // 502 means the image backend (ComfyUI) is unreachable; everything else is a plain failure.
-    const hint = response.status === 502 ? "image backend unavailable" : `HTTP ${response.status}`;
-    return { ok: false, error: `Couldn’t render a portrait (${hint})` };
+    if (response.status === 403) {
+      return { ok: true, approved: false, status: "not available for this character", dataUrl: null };
+    }
+    return { ok: false, error: `Couldn’t request a portrait (HTTP ${response.status})` };
   }
 
-  if (!data.approved || !data.imageAssetId) {
-    return { ok: true, approved: false, status: data.status ?? "pending", dataUrl: null };
+  // An approved portrait already existed — return it straight away.
+  if (data.ready && data.imageAssetId) {
+    const url = await fetchApprovedImage(data.imageAssetId);
+    return url
+      ? { ok: true, approved: true, status: "Approved", dataUrl: url }
+      : { ok: false, error: "Portrait approved but could not be fetched" };
   }
 
-  const imageRes = await fetch(`${API_BASE_URL}/api/images/${data.imageAssetId}`);
-  if (!imageRes.ok) {
-    return { ok: false, error: `Couldn’t fetch the portrait (HTTP ${imageRes.status})` };
+  // Otherwise poll the async render job to a terminal state.
+  const jobId = data.renderJobId;
+  if (!jobId) return { ok: false, error: "No render job was created" };
+
+  for (let attempt = 0; attempt < 40; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const { data: job } = await client.GET("/api/render-jobs/{renderJobId}", {
+      params: { path: { renderJobId: jobId } },
+    });
+    if (!job) continue;
+
+    if (job.status === "Succeeded" && job.imageAssetId) {
+      const url = await fetchApprovedImage(job.imageAssetId);
+      return url
+        ? { ok: true, approved: true, status: "Approved", dataUrl: url }
+        : { ok: true, approved: false, status: "held for review", dataUrl: null };
+    }
+    if (job.status === "Failed") {
+      return { ok: false, error: job.error ?? "The portrait render failed" };
+    }
   }
-  const bytes = Buffer.from(await imageRes.arrayBuffer());
-  const mime = imageRes.headers.get("content-type") ?? "image/png";
-  return { ok: true, approved: true, status: data.status ?? "Approved", dataUrl: `data:${mime};base64,${bytes.toString("base64")}` };
+
+  return { ok: false, error: "Timed out waiting for the portrait" };
 }
 
 /** Deterministic "who's here" query — occupancy + the current town happening at the session's tick. */

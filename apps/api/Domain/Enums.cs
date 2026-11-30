@@ -76,3 +76,13 @@ public enum ScoredBy
     Auto,
     Human
 }
+
+/// <summary>Lifecycle of an asynchronous render job (P4). Terminal states are Succeeded and Failed.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RenderJobStatus>))]
+public enum RenderJobStatus
+{
+    Queued,
+    Running,
+    Succeeded,
+    Failed
+}

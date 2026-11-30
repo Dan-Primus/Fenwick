@@ -24,6 +24,7 @@ public class FenwickDbContext(DbContextOptions<FenwickDbContext> options)
     public DbSet<ImageAsset> ImageAssets => Set<ImageAsset>();
     public DbSet<ImageScore> ImageScores => Set<ImageScore>();
     public DbSet<LoraAsset> LoraAssets => Set<LoraAsset>();
+    public DbSet<RenderJob> RenderJobs => Set<RenderJob>();
     public DbSet<SessionClone> SessionClones => Set<SessionClone>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -110,6 +111,13 @@ public class FenwickDbContext(DbContextOptions<FenwickDbContext> options)
         {
             e.HasKey(l => l.LoraId);
             e.Property(l => l.Source).HasConversion<string>();
+        });
+
+        builder.Entity<RenderJob>(e =>
+        {
+            e.Property(j => j.Status).HasConversion<string>();
+            // The worker scans for the oldest queued job.
+            e.HasIndex(j => new { j.Status, j.CreatedAt });
         });
 
         builder.Entity<SessionClone>(e =>
