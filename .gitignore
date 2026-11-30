@@ -47,4 +47,6 @@ Thumbs.db
 *.log
 
 # ---- Generated/served media (runtime image store) ----
-media/
+# Named with a hyphen so it never matches the apps/api/Media source folder, which
+# Git would otherwise ignore case-insensitively on Windows/macOS.
+media-store/
