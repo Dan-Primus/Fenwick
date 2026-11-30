@@ -45,3 +45,6 @@ Thumbs.db
 
 # ---- Local data ----
 *.log
+
+# ---- Generated/served media (runtime image store) ----
+media/

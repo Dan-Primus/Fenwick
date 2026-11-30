@@ -95,6 +95,8 @@ public class FenwickDbContext(DbContextOptions<FenwickDbContext> options)
         {
             e.Property(i => i.Source).HasConversion<string>();
             e.Property(i => i.Status).HasConversion<string>();
+            // Supports "find the approved image for this character" without a scan.
+            e.HasIndex(i => new { i.CharacterId, i.Status });
         });
 
         builder.Entity<ImageScore>(e =>

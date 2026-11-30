@@ -175,6 +175,9 @@ namespace Fenwick.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("CharacterId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -185,6 +188,9 @@ namespace Fenwick.Api.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("SourceReference")
+                        .HasColumnType("text");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text");
@@ -193,6 +199,8 @@ namespace Fenwick.Api.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("ImageAssetId");
+
+                    b.HasIndex("CharacterId", "Status");
 
                     b.ToTable("ImageAssets");
                 });

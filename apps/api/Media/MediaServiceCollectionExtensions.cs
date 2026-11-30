@@ -19,6 +19,11 @@ public static class MediaServiceCollectionExtensions
         services.AddSingleton<ImagePromptAssembler>();
         services.AddSingleton<ComfyWorkflowBuilder>();
 
+        // Image byte store + the fail-closed asset lifecycle.
+        services.Configure<MediaStorageOptions>(config.GetSection(MediaStorageOptions.SectionName));
+        services.AddSingleton<IImageStore, FileSystemImageStore>();
+        services.AddScoped<ImageAssetService>();
+
         var baseUrl = (Environment.GetEnvironmentVariable("COMFYUI_BASE_URL")
             ?? config[$"{ImageGenerationOptions.SectionName}:BaseUrl"]
             ?? "http://127.0.0.1:8188").TrimEnd('/') + "/";

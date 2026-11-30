@@ -12,6 +12,13 @@ public class ImageAsset
 
     public ImageSource Source { get; set; }
 
+    /// <summary>The character this image depicts, if any (null for scene-only or unattached images).</summary>
+    public Guid? CharacterId { get; set; }
+
+    /// <summary>Backend provenance, e.g. the generation prompt id + filename.</summary>
+    public string? SourceReference { get; set; }
+
+    /// <summary>Key into the approved store; set only once the asset is <see cref="ImageStatus.Approved"/>.</summary>
     public string? FilePath { get; set; }
 
     public ImageStatus Status { get; set; }
