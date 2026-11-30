@@ -70,7 +70,11 @@ jobs:
           cache: "npm"
 
       - name: Install (workspaces)
-        run: npm ci
+        # Using `npm install` rather than `npm ci`: the lockfile is generated on Windows and,
+        # due to npm's cross-platform optional-deps bug (npm/cli#4828), omits Linux/macOS native
+        # binaries (e.g. lightningcss) that Tailwind v4 needs. `npm install` re-resolves the
+        # platform-correct native dep on the runner.
+        run: npm install --no-audit --no-fund
 
       - name: Lint
         run: npm run lint:web
