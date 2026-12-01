@@ -127,7 +127,7 @@ export function Chat() {
               {npc ? npc.name : "Connecting…"}
             </h2>
             <p className="mt-1.5 text-[13px] text-muted">
-              Fenwick general store
+              Driftwood Mercantile
               <span className="ml-1.5 inline-block rounded-md bg-bubble px-2 py-0.5 align-middle text-[11px] font-semibold tracking-wide text-clay">
                 PG
               </span>

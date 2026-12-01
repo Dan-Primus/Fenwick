@@ -42,14 +42,31 @@ public static class DevSeed
     /// </summary>
     public static async Task EnsureDemoWorldAsync(FenwickDbContext db)
     {
-        var existing = await db.Characters.Include(c => c.RatingRules).ToListAsync();
-        var existingIds = existing.Select(c => c.CharacterId).ToHashSet();
+        var now = DateTimeOffset.UtcNow;
+        var definitions = World.DemoWorld.BuildCharacters(now);
 
-        var missing = World.DemoWorld.BuildCharacters(DateTimeOffset.UtcNow)
-            .Where(c => !existingIds.Contains(c.CharacterId))
+        var existing = await db.Characters.Include(c => c.RatingRules).ToListAsync();
+        var existingById = existing.ToDictionary(c => c.CharacterId);
+
+        var missing = definitions
+            .Where(d => !existingById.ContainsKey(d.CharacterId))
             .ToList();
 
         db.Characters.AddRange(missing);
+
+        // DemoWorld is the source of truth for these ids: keep an existing row's identity fields in
+        // sync with its definition, so a rename (e.g. the store) lands on the next startup. Change
+        // tracking skips the write when nothing differs.
+        foreach (var def in definitions)
+        {
+            if (existingById.TryGetValue(def.CharacterId, out var row) &&
+                (row.Name != def.Name || row.LockedDescription != def.LockedDescription))
+            {
+                row.Name = def.Name;
+                row.LockedDescription = def.LockedDescription;
+                row.UpdatedAt = now;
+            }
+        }
 
         // The deterministic pipeline is the single writer of rating rules. Deriving for every
         // character (new and existing) keeps hand-authored rules out and backfills any that are
