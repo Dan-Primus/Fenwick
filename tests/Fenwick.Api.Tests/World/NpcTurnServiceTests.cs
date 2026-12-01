@@ -6,6 +6,7 @@ using Fenwick.Api.World;
 using Fenwick.Api.World.Events;
 using Fenwick.Api.World.Memory;
 using Fenwick.Api.World.Presence;
+using Fenwick.Api.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fenwick.Api.Tests.World;
@@ -81,20 +82,16 @@ public class NpcTurnServiceTests
         return (db, sessionId, mabelId);
     }
 
-    private static NpcTurnService Service(FenwickDbContext db, IInferenceClient inference)
+    private static NpcTurnService Service(
+        FenwickDbContext db, IInferenceClient inference, IScheduleProvider? schedules = null)
     {
         var gate = new MinorSafetyGate(
             new DirectReferentDetector(),
             new RecencyCoreferenceResolver(),
             new KeywordProhibitedIntentDetector());
         var minorSafety = new MinorSafetyService(gate, new EfMinorSafetyAuditSink(db));
-        var worldState = new WorldStateService(
-            db,
-            new PresenceEngine(),
-            new WeightedEventSpawner(),
-            new DemoScheduleProvider(),
-            new DemoEventTableProvider(),
-            Microsoft.Extensions.Options.Options.Create(new WorldClockOptions()));
+        // Presence now gates the turn, so the target must be "here"; default everyone present.
+        var worldState = TestWorld.With(db, schedules ?? new AllPresentScheduleProvider(db));
         var summarizer = new MemorySummarizer(db, inference);
         return new NpcTurnService(db, minorSafety, new PromptAssembler(), worldState, summarizer, inference);
     }
@@ -136,6 +133,22 @@ public class NpcTurnServiceTests
         Assert.Equal("Good morning Mabel", events[0].Content);
         Assert.Equal("Mabel", events[1].Speaker);
         Assert.Equal("Mornin', dearie.", events[1].Content);
+    }
+
+    [Fact]
+    public async Task CharacterNotPresent_IsRefused_AndNeverCallsInference()
+    {
+        var (db, sessionId, mabelId) = await SeedAsync();
+        var spy = new SpyInferenceClient();
+
+        // Nobody is scheduled here, so even an otherwise-interactable adult cannot be addressed.
+        var service = Service(db, spy, new EmptyScheduleProvider());
+
+        await Assert.ThrowsAsync<CharacterUnavailableException>(() =>
+            service.TakeTurnAsync(sessionId, mabelId, "Good morning Mabel"));
+
+        Assert.Equal(0, spy.CallCount);
+        Assert.Empty(db.MemoryEvents);
     }
 
     [Fact]

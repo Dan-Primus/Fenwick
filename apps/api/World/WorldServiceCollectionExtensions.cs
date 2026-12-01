@@ -17,8 +17,9 @@ public static class WorldServiceCollectionExtensions
         services.AddSingleton<IPresenceEngine, PresenceEngine>();
         services.AddSingleton<IEventSpawner, WeightedEventSpawner>();
 
-        // Demo data providers — swap for DB-backed ones later without touching the engines.
-        services.AddSingleton<IScheduleProvider, DemoScheduleProvider>();
+        // Presence schedules are now derived from seeded affiliations (DB-backed); events remain a
+        // code-backed demo table for now. Neither touches the deterministic engines.
+        services.AddScoped<IScheduleProvider, AffiliationScheduleProvider>();
         services.AddSingleton<IEventTableProvider, DemoEventTableProvider>();
 
         services.AddSingleton<PromptAssembler>();
