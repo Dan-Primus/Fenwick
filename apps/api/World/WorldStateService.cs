@@ -2,6 +2,7 @@ using Fenwick.Api.Data;
 using Fenwick.Api.World.Events;
 using Fenwick.Api.World.Presence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Fenwick.Api.World;
 
@@ -48,7 +49,8 @@ public sealed class WorldStateService(
     IPresenceEngine presence,
     IEventSpawner spawner,
     IScheduleProvider schedules,
-    IEventTableProvider events)
+    IEventTableProvider events,
+    IOptions<WorldClockOptions> clockOptions)
 {
     public async Task<WorldSnapshot> GetSnapshotAsync(
         Guid sessionId,
@@ -61,7 +63,7 @@ public sealed class WorldStateService(
 
         var location = locationId ?? DemoWorld.StoreId;
         var tick = session.Tick;
-        var timeOfDay = TimeOfDayClock.FromTick(tick);
+        var timeOfDay = TimeOfDayClock.FromTick(tick, clockOptions.Value.TicksPerPeriod);
 
         var presentIds = presence.WhoIsAt(
             new PresenceQuery(sessionId, location, timeOfDay, tick, schedules.GetSchedules()));

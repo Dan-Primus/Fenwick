@@ -93,7 +93,8 @@ public class NpcTurnServiceTests
             new PresenceEngine(),
             new WeightedEventSpawner(),
             new DemoScheduleProvider(),
-            new DemoEventTableProvider());
+            new DemoEventTableProvider(),
+            Microsoft.Extensions.Options.Options.Create(new WorldClockOptions()));
         var summarizer = new MemorySummarizer(db, inference);
         return new NpcTurnService(db, minorSafety, new PromptAssembler(), worldState, summarizer, inference);
     }

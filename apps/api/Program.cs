@@ -65,7 +65,7 @@ builder.Services.AddHttpClient<IInferenceClient, OllamaInferenceClient>(client =
 });
 
 // Deterministic world engine (presence, events, role inversion) + the NPC turn loop.
-builder.Services.AddWorldEngine();
+builder.Services.AddWorldEngine(builder.Configuration);
 
 // Image generation (ComfyUI in dev → hosted backend in prod). Render gate + prompt assembly are
 // deterministic; only the generation call leaves the process.

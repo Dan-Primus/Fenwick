@@ -8,15 +8,26 @@ public class TimeOfDayClockTests
 {
     [Theory]
     [InlineData(0, TimeOfDay.Morning)]
-    [InlineData(1, TimeOfDay.Morning)]
-    [InlineData(2, TimeOfDay.Afternoon)]
-    [InlineData(4, TimeOfDay.Evening)]
-    [InlineData(6, TimeOfDay.Night)]
-    [InlineData(8, TimeOfDay.Morning)] // wraps after four periods
+    [InlineData(5, TimeOfDay.Morning)]
+    [InlineData(6, TimeOfDay.Afternoon)]
+    [InlineData(12, TimeOfDay.Evening)]
+    [InlineData(18, TimeOfDay.Night)]
+    [InlineData(24, TimeOfDay.Morning)] // wraps after four periods
     [InlineData(-5, TimeOfDay.Morning)] // clamps negatives
-    public void FromTick_MapsDeterministically(int tick, TimeOfDay expected)
+    public void FromTick_MapsDeterministically_AtDefaultResolution(int tick, TimeOfDay expected)
     {
         Assert.Equal(expected, TimeOfDayClock.FromTick(tick));
+    }
+
+    [Theory]
+    [InlineData(1, 2, TimeOfDay.Morning)]
+    [InlineData(2, 2, TimeOfDay.Afternoon)]
+    [InlineData(5, 6, TimeOfDay.Morning)]
+    [InlineData(6, 6, TimeOfDay.Afternoon)]
+    [InlineData(3, 0, TimeOfDay.Night)] // a resolution below 1 is treated as 1
+    public void FromTick_RespectsTicksPerPeriod(int tick, int ticksPerPeriod, TimeOfDay expected)
+    {
+        Assert.Equal(expected, TimeOfDayClock.FromTick(tick, ticksPerPeriod));
     }
 }
 
