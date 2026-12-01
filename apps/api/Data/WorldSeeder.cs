@@ -92,7 +92,11 @@ public static class WorldSeeder
                 CharacterId = charId[c.Slug],
                 Name = c.Name,
                 CharacterType = CharacterType.Npc,
-                Age = c.Age,
+                // The seed authors an age for convenience; it is stored as a birthday anchored at the
+                // world epoch, with the intrinsic calendar-immune minor marker set from it. An absent
+                // age → unknown birthday, which the gate locks down fail-safe.
+                Birthday = c.Age is int age ? World.WorldCalendar.BirthdayForAge(age) : null,
+                OriginatesAsMinor = c.Age is int a && a < Rating.RatingRuleDeriver.AdultAge,
                 LockedDescription = c.Description,
                 Personality = BuildPersonality(c),
                 CreatedAt = now,

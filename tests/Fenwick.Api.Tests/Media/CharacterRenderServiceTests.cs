@@ -92,7 +92,8 @@ public class CharacterRenderServiceTests
             Name = "Mabel",
             CharacterType = CharacterType.Npc,
             LockedDescription = "The general-store clerk.",
-            Age = age,
+            Birthday = Fenwick.Api.World.WorldCalendar.BirthdayForAge(age),
+            OriginatesAsMinor = age < RatingRuleDeriver.AdultAge,
             LoraId = loraId,
             CreatedAt = DateTimeOffset.UtcNow,
             UpdatedAt = DateTimeOffset.UtcNow

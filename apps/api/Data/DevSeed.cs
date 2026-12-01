@@ -60,10 +60,15 @@ public static class DevSeed
         foreach (var def in definitions)
         {
             if (existingById.TryGetValue(def.CharacterId, out var row) &&
-                (row.Name != def.Name || row.LockedDescription != def.LockedDescription))
+                (row.Name != def.Name
+                 || row.LockedDescription != def.LockedDescription
+                 || row.Birthday != def.Birthday
+                 || row.OriginatesAsMinor != def.OriginatesAsMinor))
             {
                 row.Name = def.Name;
                 row.LockedDescription = def.LockedDescription;
+                row.Birthday = def.Birthday;
+                row.OriginatesAsMinor = def.OriginatesAsMinor;
                 row.UpdatedAt = now;
             }
         }

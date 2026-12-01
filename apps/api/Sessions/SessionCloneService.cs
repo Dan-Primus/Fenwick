@@ -47,6 +47,9 @@ public sealed class SessionCloneService(FenwickDbContext db)
             TownId = source.TownId,
             PlayerRole = source.PlayerRole,
             Tick = source.Tick,
+            // A fast-forwarded / flashback clone inherits the source's calendar day; the two timelines
+            // then diverge. The "rating may rise, never fall" rule above still holds.
+            WorldDate = source.WorldDate,
             CreatedAt = now,
             LastActiveAt = now,
             Modes = new SessionModes { SessionId = cloneId, ContentRating = rating, CommercialMode = commercial }

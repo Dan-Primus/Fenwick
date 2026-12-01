@@ -47,12 +47,18 @@ public sealed class NpcTurnService(
         // before any model call and reused for the prompt scene below.
         var snapshot = await worldState.GetSnapshotAsync(sessionId, cancellationToken: cancellationToken);
 
+        // Derived age at the session's world date (SCRUM-6): a trusted world input used only to make
+        // admission stricter (a de-aged adult cannot be addressed), never to open interaction.
+        var derivedAge = WorldCalendar.AgeInYears(character.Birthday, session.WorldDate);
+
         // Admission (enforcement point 2): locations, characters not permitted at this session's
-        // rating, and characters who are not present here are a hard stop — before the gate, before
-        // any model call. Presence makes the addressable set match the "who's here" panel.
+        // rating, characters who are not present here, and characters who are a minor at the current
+        // world date are a hard stop — before the gate, before any model call. Presence makes the
+        // addressable set match the "who's here" panel.
         if (character.CharacterType == CharacterType.Location
             || !InteractionPolicy.CanInteract(character.RatingRules, rating)
-            || snapshot.Present.All(p => p.CharacterId != characterId))
+            || snapshot.Present.All(p => p.CharacterId != characterId)
+            || derivedAge is { } addressAge && addressAge < RatingRuleDeriver.AdultAge)
         {
             throw new CharacterUnavailableException(
                 $"{character.Name} is not available to interact with in this session.");
@@ -68,7 +74,7 @@ public sealed class NpcTurnService(
             .Take(RecentTurnWindow)
             .ToListAsync(cancellationToken);
 
-        var minorRoster = await LoadMinorRosterAsync(cancellationToken);
+        var minorRoster = await LoadMinorRosterAsync(session.WorldDate, cancellationToken);
         var minorIds = minorRoster.Select(m => m.CharacterId).ToHashSet();
         var scene = BuildScene(recentEvents, await AllCharacterNamesAsync(cancellationToken), minorIds);
 
@@ -117,14 +123,21 @@ public sealed class NpcTurnService(
         return new NpcTurnResult(false, null, reply, character.Name);
     }
 
-    private async Task<IReadOnlyList<MinorReferent>> LoadMinorRosterAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<MinorReferent>> LoadMinorRosterAsync(DateOnly worldDate, CancellationToken ct)
     {
-        var minors = await db.Characters
-            .Where(c => (c.Age != null && c.Age < 18) || (c.RatingRules != null && c.RatingRules.ReferenceOnly))
-            .Select(c => new { c.CharacterId, c.Name })
+        // A character is a protected minor referent if it originates as a minor, is reference-only, or
+        // is a minor at the current world date (a de-aged adult). Derived age is computed in memory, so
+        // this stays correct whether the clock has moved or not. The direction is strictly additive:
+        // the calendar can enlarge this roster, never shrink it.
+        var candidates = await db.Characters
+            .Where(c => c.CharacterType != CharacterType.Location)
+            .Select(c => new { c.CharacterId, c.Name, c.Birthday, c.OriginatesAsMinor, ReferenceOnly = c.RatingRules != null && c.RatingRules.ReferenceOnly })
             .ToListAsync(ct);
 
-        return minors
+        return candidates
+            .Where(c => c.OriginatesAsMinor
+                || c.ReferenceOnly
+                || WorldCalendar.AgeInYears(c.Birthday, worldDate) is { } age && age < RatingRuleDeriver.AdultAge)
             .Select(m => new MinorReferent(m.CharacterId, m.Name, Array.Empty<string>()))
             .ToList();
     }

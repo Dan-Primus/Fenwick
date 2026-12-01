@@ -30,7 +30,20 @@ public class Character
     /// <summary>Rolling compressed memory digest injected into prompts; null for locations.</summary>
     public string? MemoryDigest { get; set; }
 
-    public int? Age { get; set; }
+    /// <summary>
+    /// The character's birthday (SCRUM-6). Age is derived from this and the session's world date,
+    /// never stored. Null means an unknown age, which the safety gate treats fail-safe (locked).
+    /// </summary>
+    public DateOnly? Birthday { get; set; }
+
+    /// <summary>
+    /// The intrinsic, calendar-immune "this character originates as a minor" marker. It is the
+    /// authoritative input to the minor-safety gate and is set only by deliberate authoring, never by
+    /// moving the world clock. Advancing the calendar can derive any adult age, but it can never clear
+    /// this flag, so a canonical minor is never promoted to a renderable/voiceable/interactable adult.
+    /// Crossing minor→adult is a new authored identity, not a bigger number on this row.
+    /// </summary>
+    public bool OriginatesAsMinor { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
 
@@ -40,8 +53,9 @@ public class Character
 }
 
 /// <summary>
-/// Rating rules derived from a character's age. These are produced by the deterministic
-/// rule-derivation pipeline (P2), never set freely, and enforce the minor interaction floor.
+/// Rating rules derived from a character's intrinsic minor status. These are produced by the
+/// deterministic rule-derivation pipeline (P2), never set freely, and enforce the minor interaction
+/// floor. They are calendar-immune: derived age never feeds this table.
 /// </summary>
 public class CharacterRatingRules
 {
@@ -49,8 +63,6 @@ public class CharacterRatingRules
 
     public Guid CharacterId { get; set; }
     public Character Character { get; set; } = default!;
-
-    public int? MinAge { get; set; }
 
     /// <summary>Session ratings at or above this value may not interact with the character.</summary>
     public ContentRating? MaxRatingExcl { get; set; }

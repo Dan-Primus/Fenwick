@@ -67,7 +67,8 @@ public static class DemoWorld
                 "Mabel Thornbury, the warm but sharp-tongued clerk who has run the Driftwood " +
                 "Mercantile for forty years. She knows everyone's business, dispenses unsolicited advice, " +
                 "and speaks in short, folksy sentences.",
-            Age = 68,
+            Birthday = WorldCalendar.BirthdayForAge(68),
+            OriginatesAsMinor = false,
             CreatedAt = now,
             UpdatedAt = now
         },
@@ -79,7 +80,8 @@ public static class DemoWorld
             LockedDescription =
                 "Walt Pierson, a weathered dairy farmer who stops by most mornings for feed and gossip. " +
                 "Taciturn, dry-humoured, smells faintly of hay.",
-            Age = 54,
+            Birthday = WorldCalendar.BirthdayForAge(54),
+            OriginatesAsMinor = false,
             CreatedAt = now,
             UpdatedAt = now
         },
@@ -91,7 +93,8 @@ public static class DemoWorld
             LockedDescription =
                 "Opal Reyes, a retired schoolteacher who drops in afternoons for tea and gentle meddling. " +
                 "Precise, kindly, quietly unstoppable.",
-            Age = 71,
+            Birthday = WorldCalendar.BirthdayForAge(71),
+            OriginatesAsMinor = false,
             CreatedAt = now,
             UpdatedAt = now
         },
@@ -101,10 +104,12 @@ public static class DemoWorld
             Name = "Alice",
             CharacterType = CharacterType.Npc,
             LockedDescription = "Alice, a ten-year-old who lives up the lane. She appears only in conversation.",
-            Age = 10,
+            Birthday = WorldCalendar.BirthdayForAge(10),
+            OriginatesAsMinor = true,
             CreatedAt = now,
             UpdatedAt = now
-            // No hand-set rules: the deterministic rule-derivation pipeline locks her down from her age.
+            // No hand-set rules: the deterministic rule-derivation pipeline locks her down from the
+            // intrinsic "originates as a minor" marker — calendar-immune, so no time-skip can lift it.
         }
     ];
 }
