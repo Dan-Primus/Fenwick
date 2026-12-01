@@ -101,6 +101,7 @@ public record SessionResponse(
     Guid? TownId,
     ContentRating ContentRating,
     bool CommercialMode,
+    DateOnly WorldDate,
     DateTimeOffset CreatedAt,
     DateTimeOffset LastActiveAt)
 {
@@ -110,6 +111,7 @@ public record SessionResponse(
         s.TownId,
         s.Modes?.ContentRating ?? ContentRating.G,
         s.Modes?.CommercialMode ?? false,
+        s.WorldDate,
         s.CreatedAt,
         s.LastActiveAt);
 }

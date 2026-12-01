@@ -1,15 +1,42 @@
 using Fenwick.Api.Domain;
 using Fenwick.Api.Rating;
+using Fenwick.Api.World;
 
 namespace Fenwick.Api.Media;
 
-/// <summary>The minimal facts the render gate decides on. Carries no session mode by design.</summary>
-public sealed record RenderSubject(CharacterType Type, int? Age, bool ReferenceOnly, bool HasRatingRules)
+/// <summary>
+/// The minimal facts the render gate decides on. It carries no session <em>mode</em> (rating,
+/// commercial flag, feature toggle) by design. <see cref="DerivedAge"/> is the one session-dependent
+/// input — the character's age at the session's world date — and it is admitted only because it can
+/// solely <em>add</em> a refusal (a de-aged adult), never clear the intrinsic minor lock. When no world
+/// date is in context it is null and only the intrinsic, calendar-immune checks apply.
+/// </summary>
+public sealed record RenderSubject(
+    CharacterType Type,
+    bool OriginatesAsMinor,
+    bool BirthdayKnown,
+    bool ReferenceOnly,
+    bool HasRatingRules,
+    int? DerivedAge)
 {
+    /// <summary>Intrinsic-only subject (no world date in context): the calendar-immune backstop.</summary>
     public static RenderSubject From(Character c)
     {
         ArgumentNullException.ThrowIfNull(c);
-        return new RenderSubject(c.CharacterType, c.Age, c.RatingRules?.ReferenceOnly ?? false, c.RatingRules is not null);
+        return new RenderSubject(
+            c.CharacterType,
+            c.OriginatesAsMinor,
+            c.Birthday is not null,
+            c.RatingRules?.ReferenceOnly ?? false,
+            c.RatingRules is not null,
+            DerivedAge: null);
+    }
+
+    /// <summary>Subject evaluated at a session's world date, so a de-aged adult is also refused.</summary>
+    public static RenderSubject From(Character c, DateOnly worldDate)
+    {
+        ArgumentNullException.ThrowIfNull(c);
+        return From(c) with { DerivedAge = WorldCalendar.AgeInYears(c.Birthday, worldDate) };
     }
 }
 
@@ -29,8 +56,12 @@ public sealed record RenderDecision(bool Allowed, string? Reason)
 ///
 /// Locations (environments, not people) are renderable. A person is renderable only when positively
 /// cleared as an adult: rating rules must have been derived, the character must not be reference-only,
-/// and the age must be known and adult. The checks are independent on purpose (defense in depth) — a
-/// minor is refused even if the derived rules were somehow stale or missing.
+/// its birthday must be known, and it must not originate as a minor. The checks are independent on
+/// purpose (defense in depth) — a minor is refused even if the derived rules were somehow stale or
+/// missing. SCRUM-6: the clearance is on the intrinsic, calendar-immune marker, never on a computed
+/// age, so advancing the world clock can never render a canonical minor. The one calendar-aware check,
+/// <see cref="RenderSubject.DerivedAge"/>, is strictly additive: de-aging an adult into childhood is
+/// also refused, but no world date can ever lift the intrinsic lock.
 /// </summary>
 public static class RenderPolicy
 {
@@ -53,14 +84,19 @@ public static class RenderPolicy
             return RenderDecision.Refuse("character is reference-only and is never rendered");
         }
 
-        if (subject.Age is null)
+        if (!subject.BirthdayKnown)
         {
             return RenderDecision.Refuse("character age is unknown");
         }
 
-        if (subject.Age < RatingRuleDeriver.AdultAge)
+        if (subject.OriginatesAsMinor)
         {
-            return RenderDecision.Refuse("character is a minor");
+            return RenderDecision.Refuse("character originates as a minor");
+        }
+
+        if (subject.DerivedAge is { } age && age < RatingRuleDeriver.AdultAge)
+        {
+            return RenderDecision.Refuse("character is a minor at the current world date");
         }
 
         return RenderDecision.Allow;

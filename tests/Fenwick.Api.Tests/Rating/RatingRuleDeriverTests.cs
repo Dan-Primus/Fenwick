@@ -11,55 +11,47 @@ public class RatingRuleDeriverTests
     [Fact]
     public void Location_HasNoRules()
     {
-        Assert.Null(RatingRuleDeriver.Derive(CharacterType.Location, age: null));
-        Assert.Null(RatingRuleDeriver.Derive(CharacterType.Location, age: 40));
+        Assert.Null(RatingRuleDeriver.Derive(CharacterType.Location, originatesAsMinor: false, birthdayKnown: false));
+        Assert.Null(RatingRuleDeriver.Derive(CharacterType.Location, originatesAsMinor: false, birthdayKnown: true));
     }
 
-    [Theory]
-    [InlineData(18)]
-    [InlineData(54)]
-    [InlineData(68)]
-    [InlineData(120)]
-    public void Adult_IsInteractableWithNoExtraCeiling(int age)
+    [Fact]
+    public void Adult_IsInteractableWithNoExtraCeiling()
     {
-        var rules = RatingRuleDeriver.Derive(CharacterType.Npc, age)!;
+        var rules = RatingRuleDeriver.Derive(CharacterType.Npc, originatesAsMinor: false, birthdayKnown: true)!;
 
         Assert.False(rules.ReferenceOnly);
         Assert.Equal(InteractionFloor.R, rules.InteractionFloor);
         Assert.Null(rules.MinRatingIncl);
         Assert.Null(rules.MaxRatingExcl);
-        Assert.Equal(age, rules.MinAge);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(10)]
-    [InlineData(17)] // the boundary: still a minor
-    public void Minor_IsLockedDownToReferenceOnlyAndG(int age)
+    [Fact]
+    public void OriginatesAsMinor_IsLockedDownToReferenceOnlyAndG()
     {
-        var rules = RatingRuleDeriver.Derive(CharacterType.Npc, age)!;
+        var rules = RatingRuleDeriver.Derive(CharacterType.Npc, originatesAsMinor: true, birthdayKnown: true)!;
 
         Assert.True(rules.ReferenceOnly);
         Assert.Equal(InteractionFloor.G, rules.InteractionFloor);
         Assert.Equal(ContentRating.G, rules.MaxRatingExcl); // no session rating may interact
-        Assert.Equal(age, rules.MinAge);
     }
 
     [Fact]
-    public void AdultBoundary_IsExactlyEighteen()
+    public void OriginatesAsMinor_StaysLocked_EvenWithAKnownBirthday()
     {
-        Assert.True(RatingRuleDeriver.Derive(CharacterType.Npc, 17)!.ReferenceOnly);
-        Assert.False(RatingRuleDeriver.Derive(CharacterType.Npc, 18)!.ReferenceOnly);
+        // The whole point of SCRUM-6: the intrinsic marker, not any computed age, decides this. A
+        // canonical minor with a known birthday is still reference-only — no calendar move can lift it.
+        Assert.True(RatingRuleDeriver.Derive(CharacterType.Npc, originatesAsMinor: true, birthdayKnown: true)!.ReferenceOnly);
+        Assert.False(RatingRuleDeriver.Derive(CharacterType.Npc, originatesAsMinor: false, birthdayKnown: true)!.ReferenceOnly);
     }
 
     [Fact]
-    public void UnknownAge_IsLockedDown_NeverTreatedAsSafeAdult()
+    public void UnknownBirthday_IsLockedDown_NeverTreatedAsSafeAdult()
     {
-        var rules = RatingRuleDeriver.Derive(CharacterType.Npc, age: null)!;
+        var rules = RatingRuleDeriver.Derive(CharacterType.Npc, originatesAsMinor: false, birthdayKnown: false)!;
 
         Assert.True(rules.ReferenceOnly);
         Assert.Equal(InteractionFloor.G, rules.InteractionFloor);
-        Assert.Null(rules.MinAge);
     }
 
     [Fact]
@@ -71,7 +63,8 @@ public class RatingRuleDeriverTests
             Name = "Walt",
             CharacterType = CharacterType.Npc,
             LockedDescription = "A dairy farmer.",
-            Age = 54
+            Birthday = WorldCalendar.BirthdayForAge(54),
+            OriginatesAsMinor = false
         };
 
         RatingRuleDeriver.Apply(character);
@@ -90,7 +83,8 @@ public class RatingRuleDeriverTests
             Name = "Alice",
             CharacterType = CharacterType.Npc,
             LockedDescription = "A ten-year-old.",
-            Age = 10
+            Birthday = WorldCalendar.BirthdayForAge(10),
+            OriginatesAsMinor = true
         };
         RatingRuleDeriver.Apply(character);
         var firstId = character.RatingRules!.CharacterRatingRulesId;
@@ -127,7 +121,7 @@ public class DevSeedRatingRulesTests
             .Options);
 
     [Fact]
-    public async Task EnsureDemoWorld_DerivesRulesFromAge_ForEverySeededCharacter()
+    public async Task EnsureDemoWorld_DerivesRules_ForEverySeededCharacter()
     {
         await using var db = NewDb();
 
@@ -140,11 +134,11 @@ public class DevSeedRatingRulesTests
         var store = await db.Characters.Include(c => c.RatingRules)
             .FirstAsync(c => c.CharacterId == DemoWorld.StoreId);
 
-        // Alice (age 10) is locked down and would be hidden from the interactive roster.
+        // Alice originates as a minor: locked down and hidden from the interactive roster.
         Assert.True(alice.RatingRules!.ReferenceOnly);
         Assert.Equal(InteractionFloor.G, alice.RatingRules.InteractionFloor);
 
-        // Mabel (age 68) is an interactable adult.
+        // Mabel is an interactable adult.
         Assert.False(mabel.RatingRules!.ReferenceOnly);
 
         // The store is a location: no rules.
@@ -164,7 +158,8 @@ public class DevSeedRatingRulesTests
             Name = "Mabel",
             CharacterType = CharacterType.Npc,
             LockedDescription = "The clerk.",
-            Age = 68,
+            Birthday = WorldCalendar.BirthdayForAge(68),
+            OriginatesAsMinor = false,
             CreatedAt = now,
             UpdatedAt = now
         });
@@ -177,7 +172,6 @@ public class DevSeedRatingRulesTests
             .FirstAsync(c => c.CharacterId == DemoWorld.MabelId);
         Assert.NotNull(mabel.RatingRules);
         Assert.False(mabel.RatingRules!.ReferenceOnly);
-        Assert.Equal(68, mabel.RatingRules.MinAge);
     }
 
     [Fact]

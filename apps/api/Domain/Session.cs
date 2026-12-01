@@ -22,6 +22,13 @@ public class Session
     /// <summary>Monotonic world clock. Advances each turn; drives time-of-day and presence.</summary>
     public int Tick { get; set; }
 
+    /// <summary>
+    /// The session's calendar day (SCRUM-6), independent of <see cref="Tick"/> (time-of-day). It is a
+    /// trusted world input: it drives derived ages, and later events/relationships, but is never a
+    /// safety override. Defaults to the world epoch; a calendar control advances it in a later slice.
+    /// </summary>
+    public DateOnly WorldDate { get; set; } = Fenwick.Api.World.WorldCalendar.Epoch;
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset LastActiveAt { get; set; }
 

@@ -121,8 +121,8 @@ namespace Fenwick.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<int?>("Age")
-                        .HasColumnType("integer");
+                    b.Property<DateOnly?>("Birthday")
+                        .HasColumnType("date");
 
                     b.Property<string>("CharacterType")
                         .IsRequired()
@@ -147,6 +147,9 @@ namespace Fenwick.Api.Migrations
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<bool>("OriginatesAsMinor")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Personality")
                         .HasColumnType("jsonb");
@@ -177,9 +180,6 @@ namespace Fenwick.Api.Migrations
 
                     b.Property<string>("MaxRatingExcl")
                         .HasColumnType("text");
-
-                    b.Property<int?>("MinAge")
-                        .HasColumnType("integer");
 
                     b.Property<string>("MinRatingIncl")
                         .HasColumnType("text");
@@ -487,6 +487,9 @@ namespace Fenwick.Api.Migrations
 
                     b.Property<Guid?>("TownId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("WorldDate")
+                        .HasColumnType("date");
 
                     b.HasKey("SessionId");
 

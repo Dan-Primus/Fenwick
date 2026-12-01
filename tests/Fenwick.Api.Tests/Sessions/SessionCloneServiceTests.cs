@@ -139,7 +139,8 @@ public class SessionCloneServiceTests
         var minor = new Character
         {
             CharacterId = Guid.NewGuid(), Name = "Alice", CharacterType = CharacterType.Npc,
-            LockedDescription = "A ten-year-old.", Age = 10
+            LockedDescription = "A ten-year-old.",
+            Birthday = Fenwick.Api.World.WorldCalendar.BirthdayForAge(10), OriginatesAsMinor = true
         };
         RatingRuleDeriver.Apply(minor);
 

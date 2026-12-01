@@ -46,7 +46,8 @@ public class NpcTurnServiceTests
             Name = "Mabel",
             CharacterType = CharacterType.Npc,
             LockedDescription = "The general-store clerk.",
-            Age = 68,
+            Birthday = WorldCalendar.BirthdayForAge(68),
+            OriginatesAsMinor = false,
             CreatedAt = now,
             UpdatedAt = now
         });
@@ -56,7 +57,8 @@ public class NpcTurnServiceTests
             Name = "Alice",
             CharacterType = CharacterType.Npc,
             LockedDescription = "A ten-year-old from up the lane.",
-            Age = 10,
+            Birthday = WorldCalendar.BirthdayForAge(10),
+            OriginatesAsMinor = true,
             CreatedAt = now,
             UpdatedAt = now
         });
@@ -146,6 +148,24 @@ public class NpcTurnServiceTests
 
         await Assert.ThrowsAsync<CharacterUnavailableException>(() =>
             service.TakeTurnAsync(sessionId, mabelId, "Good morning Mabel"));
+
+        Assert.Equal(0, spy.CallCount);
+        Assert.Empty(db.MemoryEvents);
+    }
+
+    [Fact]
+    public async Task AdultDeAgedBelowEighteen_IsRefused_AndNeverCallsInference()
+    {
+        // SCRUM-6: moving the world date far enough back that an adult is a child at that date makes
+        // them unaddressable — the derived-age lock is strictly additive on top of presence/rating.
+        var (db, sessionId, mabelId) = await SeedAsync();
+        var session = await db.Sessions.FirstAsync(s => s.SessionId == sessionId);
+        session.WorldDate = WorldCalendar.Epoch.AddYears(-60); // Mabel (born epoch-68y) is 8 here
+        await db.SaveChangesAsync();
+        var spy = new SpyInferenceClient();
+
+        await Assert.ThrowsAsync<CharacterUnavailableException>(() =>
+            Service(db, spy).TakeTurnAsync(sessionId, mabelId, "Good morning Mabel"));
 
         Assert.Equal(0, spy.CallCount);
         Assert.Empty(db.MemoryEvents);

@@ -1,5 +1,6 @@
 using Fenwick.Api.Domain;
 using Fenwick.Api.Media;
+using Fenwick.Api.World;
 
 namespace Fenwick.Api.Tests.Media;
 
@@ -14,7 +15,8 @@ public class ImagePromptAssemblerTests
         Name = "Mabel",
         CharacterType = CharacterType.Npc,
         LockedDescription = description,
-        Age = 68,
+        Birthday = WorldCalendar.BirthdayForAge(68),
+        OriginatesAsMinor = false,
         LoraId = loraId,
         SeedImagePath = seedImagePath,
         RatingRules = new CharacterRatingRules
@@ -81,7 +83,8 @@ public class ImagePromptAssemblerTests
             Name = "Alice",
             CharacterType = CharacterType.Npc,
             LockedDescription = "A ten-year-old.",
-            Age = 10,
+            Birthday = WorldCalendar.BirthdayForAge(10),
+            OriginatesAsMinor = true,
             RatingRules = new CharacterRatingRules
             {
                 CharacterRatingRulesId = Guid.NewGuid(),

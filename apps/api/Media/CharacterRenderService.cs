@@ -47,14 +47,15 @@ public sealed class CharacterRenderService(
     public async Task<PortraitPreflight> PreflightAsync(
         Guid sessionId, Guid characterId, CancellationToken cancellationToken = default)
     {
-        _ = await db.Sessions.AsNoTracking().FirstOrDefaultAsync(s => s.SessionId == sessionId, cancellationToken)
+        var session = await db.Sessions.AsNoTracking().FirstOrDefaultAsync(s => s.SessionId == sessionId, cancellationToken)
             ?? throw new KeyNotFoundException($"Session {sessionId} not found.");
 
         var character = await db.Characters.Include(c => c.RatingRules).AsNoTracking()
             .FirstOrDefaultAsync(c => c.CharacterId == characterId, cancellationToken)
             ?? throw new KeyNotFoundException($"Character {characterId} not found.");
 
-        var decision = RenderPolicy.Evaluate(RenderSubject.From(character));
+        // Evaluate at the session's world date so a de-aged adult is refused alongside canonical minors.
+        var decision = RenderPolicy.Evaluate(RenderSubject.From(character, session.WorldDate));
         if (!decision.Allowed)
         {
             return new PortraitPreflight(true, decision.Reason, null);
@@ -80,9 +81,10 @@ public sealed class CharacterRenderService(
             .FirstOrDefaultAsync(c => c.CharacterId == characterId, cancellationToken)
             ?? throw new KeyNotFoundException($"Character {characterId} not found.");
 
-        // Render gate first (defense in depth; the assembler re-checks). A refused subject never
-        // reaches reuse or generation.
-        var decision = RenderPolicy.Evaluate(RenderSubject.From(character));
+        // Render gate first (defense in depth; the assembler re-checks). Evaluated at the session's
+        // world date so a de-aged adult is refused too. A refused subject never reaches reuse or
+        // generation.
+        var decision = RenderPolicy.Evaluate(RenderSubject.From(character, session.WorldDate));
         if (!decision.Allowed)
         {
             throw new RenderRefusedException($"{character.Name} may not be rendered: {decision.Reason}.");
