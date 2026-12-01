@@ -1,3 +1,4 @@
+using Fenwick.Api.Authoring;
 using Fenwick.Api.Data;
 using Fenwick.Api.Domain;
 using Fenwick.Api.Rating;
@@ -14,7 +15,10 @@ namespace Fenwick.Api.Controllers;
 /// "who's here" panel and what the turn endpoint will accept.</summary>
 [ApiController]
 [Route("api/[controller]")]
-public class CharactersController(FenwickDbContext db, WorldStateService worldState) : ControllerBase
+public class CharactersController(
+    FenwickDbContext db,
+    WorldStateService worldState,
+    AuthoredIdentityService authoredIdentities) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(IEnumerable<CharacterSummary>), StatusCodes.Status200OK)]
@@ -61,7 +65,48 @@ public class CharactersController(FenwickDbContext db, WorldStateService worldSt
 
         return visible;
     }
+
+    /// <summary>
+    /// Authors a deliberate adult identity for a canonical minor (SCRUM-6): creates a new, distinct
+    /// adult character with its own description and seed image, recorded against the origin. The origin
+    /// minor is never modified and stays reference-only. This is an authoring action, not a player one.
+    /// </summary>
+    [HttpPost("{characterId:guid}/adult-identity")]
+    [ProducesResponseType(typeof(CharacterSummary), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CharacterSummary>> AuthorAdultIdentity(
+        Guid characterId, AuthorAdultIdentityRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var adult = await authoredIdentities.CreateAdultIdentityAsync(
+                characterId,
+                request.Name,
+                request.LockedDescription,
+                request.Age,
+                request.Note,
+                DevSeed.PlaceholderOwnerUserId,
+                cancellationToken);
+
+            var summary = new CharacterSummary(
+                adult.CharacterId, adult.Name, adult.CharacterType, adult.LockedDescription);
+
+            return CreatedAtAction(nameof(List), new { }, summary);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ex.Message);
+        }
+        catch (AuthoredIdentityException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+    }
 }
+
+/// <summary>Request to author an adult identity for a canonical minor (SCRUM-6).</summary>
+public record AuthorAdultIdentityRequest(string Name, string LockedDescription, int Age, string? Note);
 
 public record CharacterSummary(
     Guid CharacterId,

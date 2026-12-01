@@ -74,6 +74,9 @@ builder.Services.AddImageGeneration(builder.Configuration);
 // Session forking (P5).
 builder.Services.AddScoped<SessionCloneService>();
 
+// Authoring: deliberate adult identities for canonical minors (SCRUM-6).
+builder.Services.AddScoped<Fenwick.Api.Authoring.AuthoredIdentityService>();
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
