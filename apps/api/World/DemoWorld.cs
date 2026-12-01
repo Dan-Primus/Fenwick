@@ -52,7 +52,7 @@ public static class DemoWorld
         new()
         {
             CharacterId = StoreId,
-            Name = "Fenwick General Store",
+            Name = "Driftwood Mercantile",
             CharacterType = CharacterType.Location,
             LockedDescription = "A cluttered, well-loved general store with creaking floorboards and a potbelly stove.",
             CreatedAt = now,
@@ -64,8 +64,8 @@ public static class DemoWorld
             Name = "Mabel",
             CharacterType = CharacterType.Npc,
             LockedDescription =
-                "Mabel Thornbury, the warm but sharp-tongued clerk who has run the Fenwick general " +
-                "store for forty years. She knows everyone's business, dispenses unsolicited advice, " +
+                "Mabel Thornbury, the warm but sharp-tongued clerk who has run the Driftwood " +
+                "Mercantile for forty years. She knows everyone's business, dispenses unsolicited advice, " +
                 "and speaks in short, folksy sentences.",
             Age = 68,
             CreatedAt = now,

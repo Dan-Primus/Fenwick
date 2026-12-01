@@ -47,7 +47,7 @@ public class CharactersControllerTests
         Assert.Contains("Mabel", names);
         Assert.Contains("Walt", names);
         Assert.DoesNotContain("Alice", names);                 // reference-only minor
-        Assert.DoesNotContain("Fenwick General Store", names); // a location
+        Assert.DoesNotContain("Driftwood Mercantile", names); // a location
     }
 
     [Fact]
@@ -70,6 +70,6 @@ public class CharactersControllerTests
 
         Assert.Contains("Mabel", names);
         Assert.DoesNotContain("Alice", names);
-        Assert.DoesNotContain("Fenwick General Store", names);
+        Assert.DoesNotContain("Driftwood Mercantile", names);
     }
 }
