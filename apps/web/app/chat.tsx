@@ -102,110 +102,199 @@ export function Chat() {
 
   if (startError) {
     return (
-      <div className="w-full max-w-xl rounded-xl border border-black/10 dark:border-white/15 p-6">
-        <p className="text-sm text-red-600 dark:text-red-400">Couldn’t start: {startError}</p>
-        <button onClick={restart} className="mt-3 rounded-md border px-3 py-1.5 text-sm">
+      <div className="w-full max-w-md rounded-xl border border-line bg-card p-6 shadow-[0_2px_0_var(--line)]">
+        <p className="text-sm text-clay">Couldn’t start: {startError}</p>
+        <button
+          onClick={restart}
+          className="mt-3 rounded-md border border-line px-3 py-1.5 text-sm text-muted hover:text-ink"
+        >
           Retry
         </button>
       </div>
     );
   }
 
+  const initial = npc?.name?.[0]?.toUpperCase() ?? "…";
+
   return (
-    <div className="flex w-full max-w-xl flex-col rounded-xl border border-black/10 dark:border-white/15 overflow-hidden">
-      <header className="flex items-center justify-between gap-3 border-b border-black/10 dark:border-white/15 px-5 py-3">
-        <div>
-          <h2 className="text-sm font-semibold">{npc ? npc.name : "Connecting…"}</h2>
-          <p className="text-xs opacity-60">Fenwick general store · PG session</p>
+    <div className="flex w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-line bg-card shadow-[0_2px_0_var(--line)]">
+      {/* header */}
+      <header className="flex items-center justify-between gap-4 border-b border-line-soft px-6 py-4">
+        <div className="flex items-center gap-3.5">
+          <Avatar dataUrl={portrait.dataUrl} initial={initial} rendering={isRendering} />
+          <div>
+            <h2 className="font-display text-xl font-semibold leading-none text-ink-strong">
+              {npc ? npc.name : "Connecting…"}
+            </h2>
+            <p className="mt-1.5 text-[13px] text-muted">
+              Fenwick general store
+              <span className="ml-1.5 inline-block rounded-md bg-bubble px-2 py-0.5 align-middle text-[11px] font-semibold tracking-wide text-clay">
+                PG
+              </span>
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={showPortrait}
             disabled={!npc || isRendering}
-            className="rounded-md border border-black/10 dark:border-white/20 px-2.5 py-1 text-xs opacity-80 hover:opacity-100 disabled:opacity-40"
+            className="rounded-lg border border-clay-dark bg-clay px-3.5 py-2 text-sm text-cream hover:bg-clay-dark disabled:opacity-40"
           >
             {isRendering ? "Rendering…" : "Portrait"}
           </button>
           <button
             onClick={restart}
-            className="rounded-md border border-black/10 dark:border-white/20 px-2.5 py-1 text-xs opacity-80 hover:opacity-100"
+            className="rounded-lg border border-line px-3.5 py-2 text-sm text-muted hover:text-ink"
           >
             New conversation
           </button>
         </div>
       </header>
 
-      {(portrait.dataUrl || portrait.note || isRendering) && (
-        <div className="flex items-center gap-3 border-b border-black/10 dark:border-white/15 px-5 py-3 text-xs">
-          {isRendering && <p className="opacity-60">Rendering {npc?.name}’s portrait…</p>}
-          {!isRendering && portrait.dataUrl && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={portrait.dataUrl}
-              alt={`${npc?.name ?? "NPC"} portrait`}
-              className="h-40 w-40 rounded-lg object-cover border border-black/10 dark:border-white/15"
-            />
-          )}
-          {!isRendering && portrait.note && <p className="opacity-60 italic">{portrait.note}</p>}
-        </div>
+      {portrait.note && (
+        <p className="border-b border-line-soft px-6 py-2 text-xs italic text-faint">{portrait.note}</p>
       )}
 
-      {presence && (
-        <div className="border-b border-black/10 dark:border-white/15 bg-black/[.02] dark:bg-white/[.03] px-5 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 opacity-80">
-            <span className="font-medium">{presence.timeOfDay}</span>
-            <span className="opacity-40">·</span>
-            <span>
-              Here:{" "}
-              {presence.present.length > 0 ? presence.present.join(", ") : "no one"}
-            </span>
+      {/* two-column body */}
+      <div className="flex flex-col lg:flex-row">
+        {/* left: conversation */}
+        <div className="flex min-w-0 flex-1 flex-col lg:border-r lg:border-line-soft">
+          {presence && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line-soft bg-rail px-6 py-3 text-[13px] text-muted">
+              <span className="inline-block h-2 w-2 rounded-full bg-gold" aria-hidden="true" />
+              <span className="font-medium text-ink">{presence.timeOfDay}</span>
+              {presence.currentHappening && (
+                <>
+                  <span className="text-line">·</span>
+                  <span className="italic">{presence.currentHappening}</span>
+                </>
+              )}
+            </div>
+          )}
+
+          <div ref={transcriptRef} className="flex h-96 flex-col gap-3.5 overflow-y-auto bg-[#fbf6ea] px-6 py-5">
+            {npc && messages.length === 0 && !isSending && (
+              <p className="text-xs italic text-faint">{npc.description}</p>
+            )}
+            {messages.map((m, i) => (
+              <MessageBubble key={i} message={m} />
+            ))}
+            {isSending && <p className="text-xs italic text-faint">{npc?.name} is thinking…</p>}
           </div>
-          {presence.currentHappening && (
-            <p className="mt-0.5 opacity-55 italic">Around town: {presence.currentHappening}</p>
-          )}
+
+          <div className="flex gap-2.5 border-t border-line-soft p-4">
+            <label htmlFor="fenwick-input" className="sr-only">
+              {npc ? `Say something to ${npc.name}` : "Message"}
+            </label>
+            <input
+              id="fenwick-input"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+              disabled={!npc || isSending}
+              placeholder={npc ? `Say something to ${npc.name}…` : "Connecting…"}
+              className="flex-1 rounded-lg border border-line bg-white px-3.5 py-2.5 text-[15px] text-ink outline-none placeholder:text-faint focus:border-clay"
+            />
+            <button
+              onClick={send}
+              disabled={!npc || isSending || input.trim().length === 0}
+              className="rounded-lg border border-green-dark bg-green px-5 py-2.5 font-display text-[15px] text-cream hover:bg-green-dark disabled:opacity-40"
+            >
+              Send
+            </button>
+          </div>
         </div>
-      )}
 
-      <div ref={transcriptRef} className="h-80 overflow-y-auto px-5 py-4 flex flex-col gap-3">
-        {npc && messages.length === 0 && !isSending && (
-          <p className="text-xs opacity-50 italic">{npc.description}</p>
-        )}
-        {messages.map((m, i) => (
-          <MessageBubble key={i} message={m} />
-        ))}
-        {isSending && <p className="text-xs opacity-50">{npc?.name} is thinking…</p>}
-      </div>
+        {/* right rail */}
+        <aside className="flex w-full flex-col bg-rail lg:w-80">
+          <div className="border-b border-line-soft px-5 py-4">
+            <h3 className="mb-3 font-display text-[13px] font-semibold tracking-wide text-muted">
+              Who’s here
+            </h3>
+            <PresenceList presence={presence} currentName={npc?.name ?? null} />
+            <p className="mt-2.5 text-xs leading-snug text-faint">
+              Only characters present can be addressed. Minors never appear here.
+            </p>
+          </div>
 
-      <div className="flex gap-2 border-t border-black/10 dark:border-white/15 p-3">
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              send();
-            }
-          }}
-          disabled={!npc || isSending}
-          placeholder={npc ? `Say something to ${npc.name}…` : "Connecting…"}
-          className="flex-1 rounded-md border border-black/10 dark:border-white/20 bg-transparent px-3 py-2 text-sm outline-none focus:border-black/30 dark:focus:border-white/40"
-        />
-        <button
-          onClick={send}
-          disabled={!npc || isSending || input.trim().length === 0}
-          className="rounded-md bg-foreground text-background px-4 py-2 text-sm font-medium disabled:opacity-40"
-        >
-          Send
-        </button>
+          <div className="mt-auto px-5 py-5">
+            <p className="mb-2 text-[10px] uppercase tracking-widest text-faint">Advertisement</p>
+            <div className="flex aspect-[300/250] w-full max-w-[280px] flex-col items-center justify-center gap-1.5 rounded-lg border border-line bg-gradient-to-br from-bubble to-[#e6d7b4] text-faint">
+              <span className="font-display text-base text-muted">Your ad here</span>
+              <span className="text-xs">300 × 250</span>
+            </div>
+          </div>
+        </aside>
       </div>
     </div>
+  );
+}
+
+function Avatar({ dataUrl, initial, rendering }: { dataUrl: string | null; initial: string; rendering: boolean }) {
+  if (dataUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={dataUrl}
+        alt="Character portrait"
+        className="h-13 w-13 rounded-full border-2 border-white object-cover shadow-[0_1px_3px_rgba(90,64,30,0.3)]"
+        style={{ height: "3.25rem", width: "3.25rem" }}
+      />
+    );
+  }
+  return (
+    <div
+      className="flex items-center justify-center rounded-full border-2 border-white bg-bubble font-display text-xl text-clay shadow-[0_1px_3px_rgba(90,64,30,0.3)]"
+      style={{ height: "3.25rem", width: "3.25rem" }}
+      aria-hidden="true"
+    >
+      {rendering ? "…" : initial}
+    </div>
+  );
+}
+
+function PresenceList({ presence, currentName }: { presence: Presence | null; currentName: string | null }) {
+  const here = presence?.present ?? [];
+  if (here.length === 0) {
+    return <p className="text-sm italic text-faint">No one is around just now.</p>;
+  }
+  return (
+    <ul className="flex flex-col gap-2">
+      {here.map((name) => {
+        const talking = name === currentName;
+        return (
+          <li
+            key={name}
+            className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 text-[15px] ${
+              talking ? "border-clay bg-[#f0e0c4] text-clay-dark" : "border-line bg-card text-muted"
+            }`}
+          >
+            <span
+              className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
+                talking ? "bg-clay text-white" : "bg-line text-ink"
+              }`}
+              aria-hidden="true"
+            >
+              {name[0]?.toUpperCase()}
+            </span>
+            {name}
+            {talking && <span className="ml-auto text-[11px] font-semibold text-clay">talking</span>}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
 function MessageBubble({ message }: { message: Message }) {
   if (message.kind === "system") {
     return (
-      <div className="self-center max-w-[90%] rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 px-3 py-1.5 text-xs text-center">
+      <div className="self-center max-w-[90%] rounded-md bg-gold/15 px-3 py-1.5 text-center text-xs text-clay-dark">
         {message.text}
       </div>
     );
@@ -214,12 +303,14 @@ function MessageBubble({ message }: { message: Message }) {
   const isPlayer = message.kind === "player";
   return (
     <div className={`flex flex-col ${isPlayer ? "items-end" : "items-start"}`}>
-      {message.kind === "npc" && <span className="text-[11px] opacity-50 mb-0.5">{message.name}</span>}
+      {message.kind === "npc" && (
+        <span className="mb-1 ml-1 font-display text-xs text-[#8a6d3d]">{message.name}</span>
+      )}
       <div
-        className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-sm ${
+        className={`max-w-[85%] px-3.5 py-2.5 text-[15px] leading-relaxed ${
           isPlayer
-            ? "bg-foreground text-background rounded-br-sm"
-            : "bg-black/[.05] dark:bg-white/[.08] rounded-bl-sm"
+            ? "rounded-2xl rounded-br-sm bg-clay text-cream"
+            : "rounded-2xl rounded-bl-sm bg-bubble text-ink"
         }`}
       >
         {message.text}
