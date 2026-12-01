@@ -368,6 +368,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/Sessions/{sessionId}/world-date": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetWorldDateRequest"];
+                    "text/json": components["schemas"]["SetWorldDateRequest"];
+                    "application/*+json": components["schemas"]["SetWorldDateRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["SessionResponse"];
+                        "application/json": components["schemas"]["SessionResponse"];
+                        "text/json": components["schemas"]["SessionResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/Sessions/{sessionId}/clone": {
         parameters: {
             query?: never;
@@ -578,10 +634,16 @@ export interface components {
             townId: null | string;
             contentRating: components["schemas"]["ContentRating"];
             commercialMode: boolean;
+            /** Format: date */
+            worldDate: string;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             lastActiveAt: string;
+        };
+        SetWorldDateRequest: {
+            /** Format: date */
+            worldDate: string;
         };
         /** @enum {unknown} */
         TimeOfDay: "Morning" | "Afternoon" | "Evening" | "Night";

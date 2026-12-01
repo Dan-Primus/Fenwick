@@ -1,4 +1,5 @@
 using Fenwick.Api.Data;
+using Fenwick.Api.Rating;
 using Fenwick.Api.World.Events;
 using Fenwick.Api.World.Presence;
 using Microsoft.EntityFrameworkCore;
@@ -80,10 +81,35 @@ public sealed class WorldStateService(
             .Select(c => c.Name)
             .FirstOrDefaultAsync(cancellationToken) ?? "an unknown place";
 
-        var present = await db.Characters
+        // "Present" is the addressable set, the single source the picker, the "who's here" panel, and
+        // the turn endpoint all share (SCRUM-5). It therefore excludes anyone who cannot be addressed:
+        // reference-only / canonical minors, and — SCRUM-6 — anyone who is a minor at this session's
+        // world date (a de-aged adult). The world date can only shrink this set, never unlock a minor.
+        var presentRows = await db.Characters
             .Where(c => presentIds.Contains(c.CharacterId))
-            .Select(c => new PresentCharacter(c.CharacterId, c.Name))
+            .Select(c => new
+            {
+                c.CharacterId,
+                c.Name,
+                c.Birthday,
+                c.OriginatesAsMinor,
+                ReferenceOnly = c.RatingRules != null && c.RatingRules.ReferenceOnly
+            })
             .ToListAsync(cancellationToken);
+
+        var present = presentRows
+            .Where(c =>
+            {
+                if (c.OriginatesAsMinor || c.ReferenceOnly)
+                {
+                    return false;
+                }
+
+                var age = WorldCalendar.AgeInYears(c.Birthday, session.WorldDate);
+                return age is null || age >= RatingRuleDeriver.AdultAge;
+            })
+            .Select(c => new PresentCharacter(c.CharacterId, c.Name))
+            .ToList();
 
         return new WorldSnapshot(location, locationName, timeOfDay, tick, present, happening, session.PlayerRole);
     }
