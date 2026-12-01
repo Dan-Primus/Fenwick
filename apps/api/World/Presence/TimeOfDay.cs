@@ -15,12 +15,23 @@ public enum TimeOfDay
 /// <summary>Maps a session's monotonically increasing tick to a time-of-day. Pure and deterministic.</summary>
 public static class TimeOfDayClock
 {
-    /// <summary>How many ticks (player turns) pass within one time-of-day period.</summary>
-    public const int TicksPerPeriod = 2;
+    /// <summary>
+    /// Default ticks (player turns) within one time-of-day period, used when no resolution is
+    /// supplied. Four periods make a day, so this is a quarter-day of turns.
+    /// </summary>
+    public const int DefaultTicksPerPeriod = 6;
 
-    public static TimeOfDay FromTick(int tick)
+    /// <summary>Maps a tick to a time-of-day at the default resolution.</summary>
+    public static TimeOfDay FromTick(int tick) => FromTick(tick, DefaultTicksPerPeriod);
+
+    /// <summary>
+    /// Maps a tick to a time-of-day at the given resolution (ticks per period). Pure and
+    /// deterministic; a resolution below 1 is treated as 1 so the clock always advances.
+    /// </summary>
+    public static TimeOfDay FromTick(int tick, int ticksPerPeriod)
     {
-        var periods = Math.Max(0, tick) / TicksPerPeriod;
+        var resolution = Math.Max(1, ticksPerPeriod);
+        var periods = Math.Max(0, tick) / resolution;
         return (TimeOfDay)(periods % 4);
     }
 }
