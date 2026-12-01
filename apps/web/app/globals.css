@@ -1,26 +1,49 @@
 @import "tailwindcss";
 
+/* Fenwick "Almanac" theme — warm parchment + clay, serif.
+   Single light theme for now; the dark "Dusk" variant is deferred (SCRUM-7). */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --parchment: #efe2c7;
+  --card: #faf4e6;
+  --rail: #f3e9d0;
+  --ink: #3a2e1f;
+  --ink-strong: #2c2113;
+  --muted: #7a6a4f;
+  --faint: #9a8a6a;
+  --clay: #a5472a;
+  --clay-dark: #8a3a20;
+  --green: #5c6b4a;
+  --green-dark: #4a5739;
+  --gold: #d9a441;
+  --line: #d8c6a0;
+  --line-soft: #e7d8b8;
+  --bubble: #f0e6cf;
+  --cream: #fdf6e8;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-parchment: var(--parchment);
+  --color-card: var(--card);
+  --color-rail: var(--rail);
+  --color-ink: var(--ink);
+  --color-ink-strong: var(--ink-strong);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-clay: var(--clay);
+  --color-clay-dark: var(--clay-dark);
+  --color-green: var(--green);
+  --color-green-dark: var(--green-dark);
+  --color-gold: var(--gold);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-bubble: var(--bubble);
+  --color-cream: var(--cream);
+  --font-sans: var(--font-spectral);
+  --font-display: var(--font-fraunces);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--parchment);
+  color: var(--ink);
+  font-family: var(--font-spectral), Georgia, "Times New Roman", serif;
 }
