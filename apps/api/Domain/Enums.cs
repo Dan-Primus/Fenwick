@@ -86,3 +86,40 @@ public enum RenderJobStatus
     Succeeded,
     Failed
 }
+
+/// <summary>Coarse category of a location, mirroring the town-bible groupings.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PlaceCategory>))]
+public enum PlaceCategory
+{
+    Civic,
+    Business,
+    Food,
+    Nature,
+    Institution
+}
+
+/// <summary>The durable bond a person has to a place, independent of when they are actually present.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<AffiliationKind>))]
+public enum AffiliationKind
+{
+    Owner,
+    Works,
+    Lives,
+    Regular
+}
+
+/// <summary>Kind of a directed person&#8596;person edge, read as "From is &lt;Kind&gt; of To".</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RelationshipKind>))]
+public enum RelationshipKind
+{
+    Spouse,
+    Parent,
+    Child,
+    Sibling,
+    Grandparent,
+    Grandchild,
+    Friend,
+    Rival,
+    Colleague,
+    Mentor
+}

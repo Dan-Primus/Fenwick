@@ -14,6 +14,12 @@ public class FenwickDbContext(DbContextOptions<FenwickDbContext> options)
     // --- P1 core tables ---
     public DbSet<Character> Characters => Set<Character>();
     public DbSet<CharacterRatingRules> CharacterRatingRules => Set<CharacterRatingRules>();
+
+    // --- World graph: towns, the location facet, and the people/place + people/people relations ---
+    public DbSet<Town> Towns => Set<Town>();
+    public DbSet<Place> Places => Set<Place>();
+    public DbSet<Affiliation> Affiliations => Set<Affiliation>();
+    public DbSet<Relationship> Relationships => Set<Relationship>();
     public DbSet<Session> Sessions => Set<Session>();
     public DbSet<SessionModes> SessionModes => Set<SessionModes>();
     public DbSet<MemoryEvent> MemoryEvents => Set<MemoryEvent>();
@@ -48,6 +54,74 @@ public class FenwickDbContext(DbContextOptions<FenwickDbContext> options)
             e.Property(r => r.MinRatingIncl).HasConversion<string>();
             e.Property(r => r.InteractionFloor).HasConversion<string>();
             e.HasIndex(r => r.CharacterId).IsUnique();
+        });
+
+        builder.Entity<Town>(e =>
+        {
+            e.HasKey(t => t.TownId);
+            // "One town over" — a self-reference, never cascading.
+            e.HasOne(t => t.NeighborTown)
+                .WithMany()
+                .HasForeignKey(t => t.NeighborTownId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Place is the location-only facet; it shares its PK with the owning Character (1:1), so
+        // deleting the location row deletes its facet. Town and parent links never cascade.
+        builder.Entity<Place>(e =>
+        {
+            e.HasKey(p => p.CharacterId);
+            e.Property(p => p.Category).HasConversion<string>();
+            e.HasOne(p => p.Character)
+                .WithOne()
+                .HasForeignKey<Place>(p => p.CharacterId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(p => p.Town)
+                .WithMany()
+                .HasForeignKey(p => p.TownId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(p => p.ParentLocation)
+                .WithMany()
+                .HasForeignKey(p => p.ParentLocationId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(p => p.TownId);
+        });
+
+        // Affiliation: the durable person -> place bond. Both FKs point at Character, so neither
+        // cascades (avoids multiple cascade paths on the character table).
+        builder.Entity<Affiliation>(e =>
+        {
+            e.HasKey(a => a.AffiliationId);
+            e.Property(a => a.Kind).HasConversion<string>();
+            e.HasOne(a => a.Character)
+                .WithMany()
+                .HasForeignKey(a => a.CharacterId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(a => a.Location)
+                .WithMany()
+                .HasForeignKey(a => a.LocationId)
+                .OnDelete(DeleteBehavior.Restrict);
+            // At most one bond of a given kind between a person and a place.
+            e.HasIndex(a => new { a.CharacterId, a.LocationId, a.Kind }).IsUnique();
+            e.HasIndex(a => a.LocationId);
+        });
+
+        // Relationship: the directed person <-> person edge. Two FKs to Character, neither cascading.
+        builder.Entity<Relationship>(e =>
+        {
+            e.HasKey(r => r.RelationshipId);
+            e.Property(r => r.Kind).HasConversion<string>();
+            e.HasOne(r => r.FromCharacter)
+                .WithMany()
+                .HasForeignKey(r => r.FromCharacterId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(r => r.ToCharacter)
+                .WithMany()
+                .HasForeignKey(r => r.ToCharacterId)
+                .OnDelete(DeleteBehavior.Restrict);
+            // One edge of a given kind in a given direction between two characters.
+            e.HasIndex(r => new { r.FromCharacterId, r.ToCharacterId, r.Kind }).IsUnique();
+            e.HasIndex(r => r.ToCharacterId);
         });
 
         builder.Entity<Session>(e =>

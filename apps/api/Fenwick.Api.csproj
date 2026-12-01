@@ -19,4 +19,9 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.2" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Halden Cove world seed, loaded by WorldSeeder via the assembly manifest. -->
+    <EmbeddedResource Include="Data\Seed\HaldenCoveWorld.json" />
+  </ItemGroup>
+
 </Project>
