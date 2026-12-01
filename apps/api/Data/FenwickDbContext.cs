@@ -20,6 +20,7 @@ public class FenwickDbContext(DbContextOptions<FenwickDbContext> options)
     public DbSet<Place> Places => Set<Place>();
     public DbSet<Affiliation> Affiliations => Set<Affiliation>();
     public DbSet<Relationship> Relationships => Set<Relationship>();
+    public DbSet<AuthoredIdentity> AuthoredIdentities => Set<AuthoredIdentity>();
     public DbSet<Session> Sessions => Set<Session>();
     public DbSet<SessionModes> SessionModes => Set<SessionModes>();
     public DbSet<MemoryEvent> MemoryEvents => Set<MemoryEvent>();
@@ -122,6 +123,23 @@ public class FenwickDbContext(DbContextOptions<FenwickDbContext> options)
             // One edge of a given kind in a given direction between two characters.
             e.HasIndex(r => new { r.FromCharacterId, r.ToCharacterId, r.Kind }).IsUnique();
             e.HasIndex(r => r.ToCharacterId);
+        });
+
+        // AuthoredIdentity: provenance from a canonical minor to a deliberately authored adult. Both
+        // FKs point at Character and never cascade. At most one adult identity per origin minor.
+        builder.Entity<AuthoredIdentity>(e =>
+        {
+            e.HasKey(a => a.AuthoredIdentityId);
+            e.HasOne(a => a.OriginCharacter)
+                .WithMany()
+                .HasForeignKey(a => a.OriginCharacterId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(a => a.AdultCharacter)
+                .WithMany()
+                .HasForeignKey(a => a.AdultCharacterId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(a => a.OriginCharacterId).IsUnique();
+            e.HasIndex(a => a.AdultCharacterId).IsUnique();
         });
 
         builder.Entity<Session>(e =>

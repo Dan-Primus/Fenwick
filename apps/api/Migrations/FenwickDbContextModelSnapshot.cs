@@ -115,6 +115,38 @@ namespace Fenwick.Api.Migrations
                     b.ToTable("Affiliations");
                 });
 
+            modelBuilder.Entity("Fenwick.Api.Domain.AuthoredIdentity", b =>
+                {
+                    b.Property<Guid>("AuthoredIdentityId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AdultCharacterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AuthoredByUserId")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("OriginCharacterId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("AuthoredIdentityId");
+
+                    b.HasIndex("AdultCharacterId")
+                        .IsUnique();
+
+                    b.HasIndex("OriginCharacterId")
+                        .IsUnique();
+
+                    b.ToTable("AuthoredIdentities");
+                });
+
             modelBuilder.Entity("Fenwick.Api.Domain.Character", b =>
                 {
                     b.Property<Guid>("CharacterId")
@@ -744,6 +776,25 @@ namespace Fenwick.Api.Migrations
                     b.Navigation("Character");
 
                     b.Navigation("Location");
+                });
+
+            modelBuilder.Entity("Fenwick.Api.Domain.AuthoredIdentity", b =>
+                {
+                    b.HasOne("Fenwick.Api.Domain.Character", "AdultCharacter")
+                        .WithMany()
+                        .HasForeignKey("AdultCharacterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Fenwick.Api.Domain.Character", "OriginCharacter")
+                        .WithMany()
+                        .HasForeignKey("OriginCharacterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AdultCharacter");
+
+                    b.Navigation("OriginCharacter");
                 });
 
             modelBuilder.Entity("Fenwick.Api.Domain.CharacterRatingRules", b =>
