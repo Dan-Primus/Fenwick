@@ -6,10 +6,10 @@ using Microsoft.Extensions.Options;
 
 namespace Fenwick.Api.World;
 
-/// <summary>Source of NPC schedules. Code-backed for the demo; DB-backed later behind this seam.</summary>
+/// <summary>Source of NPC schedules. Code-backed for the demo; DB-backed via affiliations behind this seam.</summary>
 public interface IScheduleProvider
 {
-    IReadOnlyList<ScheduleEntry> GetSchedules();
+    Task<IReadOnlyList<ScheduleEntry>> GetSchedulesAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>Source of the weighted town-event table.</summary>
@@ -20,7 +20,8 @@ public interface IEventTableProvider
 
 public sealed class DemoScheduleProvider : IScheduleProvider
 {
-    public IReadOnlyList<ScheduleEntry> GetSchedules() => DemoWorld.Schedules;
+    public Task<IReadOnlyList<ScheduleEntry>> GetSchedulesAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(DemoWorld.Schedules);
 }
 
 public sealed class DemoEventTableProvider : IEventTableProvider
@@ -65,8 +66,9 @@ public sealed class WorldStateService(
         var tick = session.Tick;
         var timeOfDay = TimeOfDayClock.FromTick(tick, clockOptions.Value.TicksPerPeriod);
 
+        var scheduleEntries = await schedules.GetSchedulesAsync(cancellationToken);
         var presentIds = presence.WhoIsAt(
-            new PresenceQuery(sessionId, location, timeOfDay, tick, schedules.GetSchedules()));
+            new PresenceQuery(sessionId, location, timeOfDay, tick, scheduleEntries));
 
         // Role inversion: if the player holds a role, the NPC they stand in for is not present.
         presentIds = RoleInversion.ApplyToPresence(presentIds, DemoWorld.ResolveRole(session.PlayerRole));

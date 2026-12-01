@@ -43,10 +43,16 @@ public sealed class NpcTurnService(
         var rating = session.Modes?.ContentRating ?? ContentRating.G;
         var commercial = session.Modes?.CommercialMode ?? false;
 
-        // Admission (enforcement point 2): locations and characters not permitted at this session's
-        // rating are a hard stop — before the gate, before any model call.
+        // Deterministic world snapshot (who is actually here, at this location and time). Computed
+        // before any model call and reused for the prompt scene below.
+        var snapshot = await worldState.GetSnapshotAsync(sessionId, cancellationToken: cancellationToken);
+
+        // Admission (enforcement point 2): locations, characters not permitted at this session's
+        // rating, and characters who are not present here are a hard stop — before the gate, before
+        // any model call. Presence makes the addressable set match the "who's here" panel.
         if (character.CharacterType == CharacterType.Location
-            || !InteractionPolicy.CanInteract(character.RatingRules, rating))
+            || !InteractionPolicy.CanInteract(character.RatingRules, rating)
+            || snapshot.Present.All(p => p.CharacterId != characterId))
         {
             throw new CharacterUnavailableException(
                 $"{character.Name} is not available to interact with in this session.");
@@ -77,8 +83,7 @@ public sealed class NpcTurnService(
             return new NpcTurnResult(true, decision.Reason, null, character.Name);
         }
 
-        // ---- Deterministic world state feeds the prompt scene ----
-        var snapshot = await worldState.GetSnapshotAsync(sessionId, cancellationToken: cancellationToken);
+        // ---- Deterministic world state (fetched above) feeds the prompt scene ----
         var sceneDescription = DescribeScene(snapshot, character.Name);
 
         // ---- Deterministic prompt assembly + single LLM call ----
