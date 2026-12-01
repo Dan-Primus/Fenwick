@@ -1,7 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { startChat, sendTurn, getPresence, renderPortrait, type NpcInfo, type Presence } from "./actions";
+import {
+  startChat,
+  sendTurn,
+  getPresence,
+  getRoster,
+  setWorldDate,
+  renderPortrait,
+  type NpcInfo,
+  type Presence,
+} from "./actions";
 
 type Message =
   | { kind: "player"; text: string }
@@ -15,9 +24,11 @@ export function Chat() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [presence, setPresence] = useState<Presence | null>(null);
+  const [worldDate, setWorldDateState] = useState<string | null>(null);
   const [portrait, setPortrait] = useState<{ dataUrl: string | null; note: string | null }>({ dataUrl: null, note: null });
   const [isSending, startSending] = useTransition();
   const [isRendering, startRendering] = useTransition();
+  const [isSkipping, startSkipping] = useTransition();
   const [resetKey, setResetKey] = useState(0);
   const transcriptRef = useRef<HTMLDivElement>(null);
 
@@ -34,6 +45,7 @@ export function Chat() {
       }
       setSessionId(result.sessionId);
       setNpc(result.character);
+      setWorldDateState(result.worldDate);
       const p = await getPresence(result.sessionId);
       if (!cancelled) setPresence(p);
     })();
@@ -49,8 +61,48 @@ export function Chat() {
     setSessionId(null);
     setInput("");
     setPresence(null);
+    setWorldDateState(null);
     setPortrait({ dataUrl: null, note: null });
     setResetKey((k) => k + 1);
+  }
+
+  // SCRUM-6: move the session's calendar day. The server re-derives presence and ages, so after the
+  // skip we refresh who's here and re-pick an addressable NPC — a canonical minor is never unlocked,
+  // and someone who has left (or been de-aged out) is dropped from the conversation.
+  function changeWorldDate(nextDate: string) {
+    if (!sessionId || isSkipping || !nextDate || nextDate === worldDate) return;
+    startSkipping(async () => {
+      const result = await setWorldDate(sessionId, nextDate);
+      if (!result.ok) {
+        setMessages((m) => [...m, { kind: "system", text: `⚠ ${result.error}` }]);
+        return;
+      }
+      setWorldDateState(result.worldDate);
+      const [p, roster] = await Promise.all([getPresence(sessionId), getRoster(sessionId)]);
+      setPresence(p);
+
+      const previous = npc;
+      const stillHere = previous !== null && roster.some((c) => c.id === previous.id);
+      const nextNpc = stillHere ? previous : (roster[0] ?? null);
+      setNpc(nextNpc);
+      if (!stillHere) setPortrait({ dataUrl: null, note: null });
+
+      let note = "";
+      if (!stillHere) {
+        if (!nextNpc) {
+          note = " No one you can talk to is here now.";
+        } else if (previous) {
+          note = ` ${previous.name} isn’t around now — you’re with ${nextNpc.name}.`;
+        } else {
+          note = ` You’re now with ${nextNpc.name}.`;
+        }
+      }
+
+      setMessages((m) => [
+        ...m,
+        { kind: "system", text: `⏳ The town moves to ${formatWorldDate(result.worldDate)}.${note}` },
+      ]);
+    });
   }
 
   function showPortrait() {
@@ -124,7 +176,7 @@ export function Chat() {
           <Avatar dataUrl={portrait.dataUrl} initial={initial} rendering={isRendering} />
           <div>
             <h2 className="font-display text-xl font-semibold leading-none text-ink-strong">
-              {npc ? npc.name : "Connecting…"}
+              {npc ? npc.name : sessionId ? "Nobody here" : "Connecting…"}
             </h2>
             <p className="mt-1.5 text-[13px] text-muted">
               Driftwood Mercantile
@@ -197,7 +249,7 @@ export function Chat() {
                 }
               }}
               disabled={!npc || isSending}
-              placeholder={npc ? `Say something to ${npc.name}…` : "Connecting…"}
+              placeholder={npc ? `Say something to ${npc.name}…` : sessionId ? "No one here to talk to…" : "Connecting…"}
               className="flex-1 rounded-lg border border-line bg-white px-3.5 py-2.5 text-[15px] text-ink outline-none placeholder:text-faint focus:border-clay"
             />
             <button
@@ -212,6 +264,13 @@ export function Chat() {
 
         {/* right rail */}
         <aside className="flex w-full flex-col bg-rail lg:w-80">
+          <WorldDateControl
+            worldDate={worldDate}
+            disabled={!sessionId || isSkipping}
+            skipping={isSkipping}
+            onChange={changeWorldDate}
+          />
+
           <div className="border-b border-line-soft px-5 py-4">
             <h3 className="mb-3 font-display text-[13px] font-semibold tracking-wide text-muted">
               Who’s here
@@ -231,6 +290,86 @@ export function Chat() {
           </div>
         </aside>
       </div>
+    </div>
+  );
+}
+
+// --- SCRUM-6 world-date (calendar) control ---
+
+/** ISO "YYYY-MM-DD" → a friendly label like "1 Dec 2026", parsed as a plain date (no timezone shift). */
+function formatWorldDate(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+/** Shift an ISO date by whole years, clamping Feb 29 → Feb 28, and return ISO "YYYY-MM-DD". */
+function shiftYears(iso: string, years: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const targetYear = y + years;
+  const day = m === 2 && d === 29 ? 28 : d;
+  const mm = String(m).padStart(2, "0");
+  const dd = String(day).padStart(2, "0");
+  return `${targetYear}-${mm}-${dd}`;
+}
+
+function WorldDateControl({
+  worldDate,
+  disabled,
+  skipping,
+  onChange,
+}: {
+  worldDate: string | null;
+  disabled: boolean;
+  skipping: boolean;
+  onChange: (iso: string) => void;
+}) {
+  return (
+    <div className="border-b border-line-soft px-5 py-4">
+      <h3 className="mb-2 font-display text-[13px] font-semibold tracking-wide text-muted">
+        World date
+      </h3>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          aria-label="Back one year"
+          disabled={disabled || !worldDate}
+          onClick={() => worldDate && onChange(shiftYears(worldDate, -1))}
+          className="rounded-md border border-line bg-card px-2.5 py-1.5 text-sm text-muted hover:text-ink disabled:opacity-40"
+        >
+          −1 yr
+        </button>
+        <span className="flex-1 text-center font-medium text-ink tabular-nums">
+          {worldDate ? formatWorldDate(worldDate) : "…"}
+        </span>
+        <button
+          type="button"
+          aria-label="Forward one year"
+          disabled={disabled || !worldDate}
+          onClick={() => worldDate && onChange(shiftYears(worldDate, 1))}
+          className="rounded-md border border-line bg-card px-2.5 py-1.5 text-sm text-muted hover:text-ink disabled:opacity-40"
+        >
+          +1 yr
+        </button>
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        <label htmlFor="fenwick-world-date" className="sr-only">
+          Set the world date
+        </label>
+        <input
+          id="fenwick-world-date"
+          type="date"
+          value={worldDate ?? ""}
+          disabled={disabled}
+          onChange={(e) => e.target.value && onChange(e.target.value)}
+          className="flex-1 rounded-md border border-line bg-white px-2.5 py-1.5 text-[13px] text-ink outline-none focus:border-clay disabled:opacity-40"
+        />
+        {skipping && <span className="text-xs italic text-faint">moving…</span>}
+      </div>
+      <p className="mt-2 text-xs leading-snug text-faint">
+        Fast-forward or rewind the town’s calendar. Minors are never unlocked by the clock.
+      </p>
     </div>
   );
 }

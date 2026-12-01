@@ -58,6 +58,32 @@ public class SessionsController(FenwickDbContext db, SessionCloneService cloneSe
     }
 
     /// <summary>
+    /// Sets the session's world date (SCRUM-6): the calendar control's "set / advance" action. The
+    /// date is a trusted world input (it drives derived ages, presence, and later events), never a
+    /// safety override — the config-immune minor gate is unaffected. Returns the updated session.
+    /// </summary>
+    [HttpPut("{sessionId:guid}/world-date")]
+    [ProducesResponseType(typeof(SessionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<SessionResponse>> SetWorldDate(
+        Guid sessionId, SetWorldDateRequest request, CancellationToken cancellationToken)
+    {
+        var session = await db.Sessions
+            .Include(s => s.Modes)
+            .FirstOrDefaultAsync(s => s.SessionId == sessionId, cancellationToken);
+        if (session is null)
+        {
+            return NotFound($"Session {sessionId} not found.");
+        }
+
+        session.WorldDate = request.WorldDate;
+        session.LastActiveAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+
+        return SessionResponse.From(session);
+    }
+
+    /// <summary>
     /// Forks a session into an independent clone (P5). The clone snapshots the source's modes and
     /// memory and then diverges. The rating may stay or rise, never fall.
     /// </summary>
@@ -87,6 +113,9 @@ public class SessionsController(FenwickDbContext db, SessionCloneService cloneSe
 
 /// <summary>Request body for forking a session. All fields optional; omitted ones inherit the source.</summary>
 public record CloneSessionRequest(ContentRating? ContentRating, bool? CommercialMode, string? ClonePurpose);
+
+/// <summary>Request body for setting a session's world date (SCRUM-6 calendar control).</summary>
+public record SetWorldDateRequest(DateOnly WorldDate);
 
 /// <summary>Request body for creating a session.</summary>
 public record CreateSessionRequest(

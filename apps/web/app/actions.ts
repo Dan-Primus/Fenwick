@@ -8,7 +8,7 @@ const API_BASE_URL = process.env.FENWICK_API_BASE_URL ?? "http://localhost:5087"
 export type NpcInfo = { id: string; name: string; description: string };
 
 export type StartChatResult =
-  | { ok: true; sessionId: string; character: NpcInfo }
+  | { ok: true; sessionId: string; worldDate: string; character: NpcInfo }
   | { ok: false; error: string };
 
 export type TurnResult =
@@ -45,8 +45,43 @@ export async function startChat(): Promise<StartChatResult> {
   return {
     ok: true,
     sessionId: session.sessionId!,
+    worldDate: session.worldDate!,
     character: { id: npc.characterId!, name: npc.name!, description: npc.lockedDescription! },
   };
+}
+
+/** The present, addressable roster for a session (same presence+rating gate as the picker). */
+export async function getRoster(sessionId: string): Promise<NpcInfo[]> {
+  const client = createFenwickClient(API_BASE_URL);
+  const { data } = await client.GET("/api/Characters", {
+    params: { query: { sessionId } },
+  });
+  return (data ?? []).map((c) => ({
+    id: c.characterId!,
+    name: c.name!,
+    description: c.lockedDescription!,
+  }));
+}
+
+export type SetWorldDateResult =
+  | { ok: true; worldDate: string }
+  | { ok: false; error: string };
+
+/**
+ * Sets the session's world date (SCRUM-6 calendar control). The date is a trusted world input, not a
+ * safety override: the server still gates presence and the config-immune minor rules, so advancing the
+ * clock changes who is around and their derived ages without ever unlocking a canonical minor.
+ */
+export async function setWorldDate(sessionId: string, worldDate: string): Promise<SetWorldDateResult> {
+  const client = createFenwickClient(API_BASE_URL);
+  const { data, response } = await client.PUT("/api/Sessions/{sessionId}/world-date", {
+    params: { path: { sessionId } },
+    body: { worldDate },
+  });
+  if (!data) {
+    return { ok: false, error: `Couldn’t set the world date (HTTP ${response.status})` };
+  }
+  return { ok: true, worldDate: data.worldDate! };
 }
 
 /** Sends one player utterance to an NPC. The minor-safety gate runs server-side before any model call. */
