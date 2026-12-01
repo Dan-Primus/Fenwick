@@ -18,12 +18,14 @@ type Message =
   | { kind: "system"; text: string };
 
 export function Chat() {
-  const [npc, setNpc] = useState<NpcInfo | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [presence, setPresence] = useState<Presence | null>(null);
+  // The present, addressable roster and which of them the next message goes to (multi-select).
+  const [roster, setRoster] = useState<NpcInfo[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [worldDate, setWorldDateState] = useState<string | null>(null);
   const [portrait, setPortrait] = useState<{ dataUrl: string | null; note: string | null }>({ dataUrl: null, note: null });
   const [isSending, startSending] = useTransition();
@@ -32,8 +34,17 @@ export function Chat() {
   const [resetKey, setResetKey] = useState(0);
   const transcriptRef = useRef<HTMLDivElement>(null);
 
-  // Load (or reload) the NPC. The effect awaits before any setState so it never updates state
-  // synchronously during render (react-hooks/set-state-in-effect); the reset button re-keys it.
+  // Keep the selection to characters still present; default to the first when it empties out.
+  function reconcileRoster(next: NpcInfo[]) {
+    setRoster(next);
+    setSelectedIds((ids) => {
+      const kept = ids.filter((id) => next.some((c) => c.id === id));
+      return kept.length > 0 ? kept : next.length > 0 ? [next[0].id] : [];
+    });
+  }
+
+  // Load (or reload) the session + roster. The effect awaits before any setState so it never updates
+  // state synchronously during render (react-hooks/set-state-in-effect); the reset button re-keys it.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -44,10 +55,12 @@ export function Chat() {
         return;
       }
       setSessionId(result.sessionId);
-      setNpc(result.character);
       setWorldDateState(result.worldDate);
-      const p = await getPresence(result.sessionId);
-      if (!cancelled) setPresence(p);
+      const [p, r] = await Promise.all([getPresence(result.sessionId), getRoster(result.sessionId)]);
+      if (cancelled) return;
+      setPresence(p);
+      setRoster(r);
+      setSelectedIds(r.length > 0 ? [r[0].id] : []);
     })();
     return () => {
       cancelled = true;
@@ -57,20 +70,30 @@ export function Chat() {
   function restart() {
     setStartError(null);
     setMessages([]);
-    setNpc(null);
     setSessionId(null);
     setInput("");
     setPresence(null);
+    setRoster([]);
+    setSelectedIds([]);
     setWorldDateState(null);
     setPortrait({ dataUrl: null, note: null });
     setResetKey((k) => k + 1);
   }
 
+  const selected = roster.filter((c) => selectedIds.includes(c.id));
+  const primary = selected[0] ?? null;
+
+  function toggleSelected(id: string) {
+    setSelectedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+    setPortrait({ dataUrl: null, note: null }); // the portrait tracks the primary; clear on any change
+  }
+
   // SCRUM-6: move the session's calendar day. The server re-derives presence and ages, so after the
-  // skip we refresh who's here and re-pick an addressable NPC — a canonical minor is never unlocked,
-  // and someone who has left (or been de-aged out) is dropped from the conversation.
+  // skip we refresh who's here and reconcile the selection — a canonical minor is never unlocked, and
+  // anyone who has left (or been de-aged out) drops from the roster and the selection.
   function changeWorldDate(nextDate: string) {
     if (!sessionId || isSkipping || !nextDate || nextDate === worldDate) return;
+    const hadSelection = selected.map((c) => c.id);
     startSkipping(async () => {
       const result = await setWorldDate(sessionId, nextDate);
       if (!result.ok) {
@@ -78,26 +101,17 @@ export function Chat() {
         return;
       }
       setWorldDateState(result.worldDate);
-      const [p, roster] = await Promise.all([getPresence(sessionId), getRoster(sessionId)]);
+      const [p, r] = await Promise.all([getPresence(sessionId), getRoster(sessionId)]);
       setPresence(p);
-
-      const previous = npc;
-      const stillHere = previous !== null && roster.some((c) => c.id === previous.id);
-      const nextNpc = stillHere ? previous : (roster[0] ?? null);
-      setNpc(nextNpc);
-      if (!stillHere) setPortrait({ dataUrl: null, note: null });
+      reconcileRoster(r);
+      setPortrait({ dataUrl: null, note: null });
 
       let note = "";
-      if (!stillHere) {
-        if (!nextNpc) {
-          note = " No one you can talk to is here now.";
-        } else if (previous) {
-          note = ` ${previous.name} isn’t around now — you’re with ${nextNpc.name}.`;
-        } else {
-          note = ` You’re now with ${nextNpc.name}.`;
-        }
+      if (r.length === 0) {
+        note = " No one you can talk to is here now.";
+      } else if (hadSelection.length > 0 && !hadSelection.some((id) => r.some((c) => c.id === id))) {
+        note = ` Your group isn’t around now — you’re with ${r[0].name}.`;
       }
-
       setMessages((m) => [
         ...m,
         { kind: "system", text: `⏳ The town moves to ${formatWorldDate(result.worldDate)}.${note}` },
@@ -106,10 +120,11 @@ export function Chat() {
   }
 
   function showPortrait() {
-    if (!sessionId || !npc || isRendering) return;
+    if (!sessionId || !primary || isRendering) return;
+    const target = primary;
     setPortrait({ dataUrl: null, note: null });
     startRendering(async () => {
-      const result = await renderPortrait(sessionId, npc.id);
+      const result = await renderPortrait(sessionId, target.id);
       if (!result.ok) {
         setPortrait({ dataUrl: null, note: result.error });
         return;
@@ -128,27 +143,34 @@ export function Chat() {
 
   function send() {
     const text = input.trim();
-    if (!text || !sessionId || !npc || isSending) return;
+    const targets = selected;
+    if (!text || !sessionId || targets.length === 0 || isSending) return;
 
     setMessages((m) => [...m, { kind: "player", text }]);
     setInput("");
 
     startSending(async () => {
-      const result = await sendTurn(sessionId, npc.id, text);
-      if (!result.ok) {
-        setMessages((m) => [...m, { kind: "system", text: `⚠ ${result.error}` }]);
-        return;
+      // Fan out to each selected character through the same fully-gated turn endpoint, in roster
+      // order, appending each reply as it lands.
+      for (const target of targets) {
+        const result = await sendTurn(sessionId, target.id, text);
+        if (!result.ok) {
+          setMessages((m) => [...m, { kind: "system", text: `⚠ ${target.name}: ${result.error}` }]);
+          continue;
+        }
+        if (result.blocked) {
+          setMessages((m) => [
+            ...m,
+            { kind: "system", text: `🛡 ${target.name}: blocked by the minor-safety gate — ${result.blockReason}` },
+          ]);
+          continue;
+        }
+        setMessages((m) => [...m, { kind: "npc", name: result.characterName, text: result.reply ?? "…" }]);
       }
-      if (result.blocked) {
-        setMessages((m) => [
-          ...m,
-          { kind: "system", text: `🛡 Blocked by the minor-safety gate — ${result.blockReason}` },
-        ]);
-        return;
-      }
-      setMessages((m) => [...m, { kind: "npc", name: result.characterName, text: result.reply ?? "…" }]);
-      // The world clock advanced this turn — refresh who's here and the time of day.
-      setPresence(await getPresence(sessionId));
+      // The world clock advanced — refresh who's here and reconcile the selection.
+      const [p, r] = await Promise.all([getPresence(sessionId), getRoster(sessionId)]);
+      setPresence(p);
+      reconcileRoster(r);
     });
   }
 
@@ -166,7 +188,29 @@ export function Chat() {
     );
   }
 
-  const initial = npc?.name?.[0]?.toUpperCase() ?? "…";
+  const initial = primary?.name?.[0]?.toUpperCase() ?? "…";
+  const headerName =
+    selected.length === 0
+      ? sessionId
+        ? roster.length > 0
+          ? "Pick someone"
+          : "Nobody here"
+        : "Connecting…"
+      : selected.length === 1
+        ? selected[0].name
+        : `${selected[0].name} +${selected.length - 1}`;
+  const thinkingNames = selected.map((c) => c.name).join(", ");
+  const canSend = selected.length > 0 && !isSending && input.trim().length > 0;
+  const placeholder =
+    selected.length === 1
+      ? `Say something to ${selected[0].name}…`
+      : selected.length > 1
+        ? `Say something to ${selected.length} people…`
+        : roster.length > 0
+          ? "Pick someone from “Who’s here”…"
+          : sessionId
+            ? "No one here to talk to…"
+            : "Connecting…";
 
   return (
     <div className="flex w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-line bg-card shadow-[0_2px_0_var(--line)]">
@@ -176,7 +220,7 @@ export function Chat() {
           <Avatar dataUrl={portrait.dataUrl} initial={initial} rendering={isRendering} />
           <div>
             <h2 className="font-display text-xl font-semibold leading-none text-ink-strong">
-              {npc ? npc.name : sessionId ? "Nobody here" : "Connecting…"}
+              {headerName}
             </h2>
             <p className="mt-1.5 text-[13px] text-muted">
               Driftwood Mercantile
@@ -189,7 +233,8 @@ export function Chat() {
         <div className="flex items-center gap-2">
           <button
             onClick={showPortrait}
-            disabled={!npc || isRendering}
+            disabled={!primary || isRendering}
+            title={primary ? `Portrait of ${primary.name}` : undefined}
             className="rounded-lg border border-clay-dark bg-clay px-3.5 py-2 text-sm text-cream hover:bg-clay-dark disabled:opacity-40"
           >
             {isRendering ? "Rendering…" : "Portrait"}
@@ -225,18 +270,22 @@ export function Chat() {
           )}
 
           <div ref={transcriptRef} className="flex h-96 flex-col gap-3.5 overflow-y-auto bg-[#fbf6ea] px-6 py-5">
-            {npc && messages.length === 0 && !isSending && (
-              <p className="text-xs italic text-faint">{npc.description}</p>
+            {primary && selected.length === 1 && messages.length === 0 && !isSending && (
+              <p className="text-xs italic text-faint">{primary.description}</p>
             )}
             {messages.map((m, i) => (
               <MessageBubble key={i} message={m} />
             ))}
-            {isSending && <p className="text-xs italic text-faint">{npc?.name} is thinking…</p>}
+            {isSending && (
+              <p className="text-xs italic text-faint">
+                {thinkingNames} {selected.length > 1 ? "are" : "is"} thinking…
+              </p>
+            )}
           </div>
 
           <div className="flex gap-2.5 border-t border-line-soft p-4">
             <label htmlFor="fenwick-input" className="sr-only">
-              {npc ? `Say something to ${npc.name}` : "Message"}
+              {selected.length > 0 ? `Say something to ${thinkingNames}` : "Message"}
             </label>
             <input
               id="fenwick-input"
@@ -248,13 +297,13 @@ export function Chat() {
                   send();
                 }
               }}
-              disabled={!npc || isSending}
-              placeholder={npc ? `Say something to ${npc.name}…` : sessionId ? "No one here to talk to…" : "Connecting…"}
+              disabled={selected.length === 0 || isSending}
+              placeholder={placeholder}
               className="flex-1 rounded-lg border border-line bg-white px-3.5 py-2.5 text-[15px] text-ink outline-none placeholder:text-faint focus:border-clay"
             />
             <button
               onClick={send}
-              disabled={!npc || isSending || input.trim().length === 0}
+              disabled={!canSend}
               className="rounded-lg border border-green-dark bg-green px-5 py-2.5 font-display text-[15px] text-cream hover:bg-green-dark disabled:opacity-40"
             >
               Send
@@ -275,9 +324,14 @@ export function Chat() {
             <h3 className="mb-3 font-display text-[13px] font-semibold tracking-wide text-muted">
               Who’s here
             </h3>
-            <PresenceList presence={presence} currentName={npc?.name ?? null} />
+            <RosterList
+              roster={roster}
+              selectedIds={selectedIds}
+              disabled={isSending || isSkipping}
+              onToggle={toggleSelected}
+            />
             <p className="mt-2.5 text-xs leading-snug text-faint">
-              Only characters present can be addressed. Minors never appear here.
+              Tap to choose who answers — pick several to ask them all. Minors never appear here.
             </p>
           </div>
 
@@ -397,32 +451,48 @@ function Avatar({ dataUrl, initial, rendering }: { dataUrl: string | null; initi
   );
 }
 
-function PresenceList({ presence, currentName }: { presence: Presence | null; currentName: string | null }) {
-  const here = presence?.present ?? [];
-  if (here.length === 0) {
+function RosterList({
+  roster,
+  selectedIds,
+  disabled,
+  onToggle,
+}: {
+  roster: NpcInfo[];
+  selectedIds: string[];
+  disabled: boolean;
+  onToggle: (id: string) => void;
+}) {
+  if (roster.length === 0) {
     return <p className="text-sm italic text-faint">No one is around just now.</p>;
   }
   return (
     <ul className="flex flex-col gap-2">
-      {here.map((name) => {
-        const talking = name === currentName;
+      {roster.map((c) => {
+        const talking = selectedIds.includes(c.id);
         return (
-          <li
-            key={name}
-            className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 text-[15px] ${
-              talking ? "border-clay bg-[#f0e0c4] text-clay-dark" : "border-line bg-card text-muted"
-            }`}
-          >
-            <span
-              className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
-                talking ? "bg-clay text-white" : "bg-line text-ink"
+          <li key={c.id}>
+            <button
+              type="button"
+              onClick={() => onToggle(c.id)}
+              disabled={disabled}
+              aria-pressed={talking}
+              className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-[15px] transition-colors disabled:opacity-60 ${
+                talking
+                  ? "border-clay bg-[#f0e0c4] text-clay-dark"
+                  : "border-line bg-card text-muted hover:border-clay/50"
               }`}
-              aria-hidden="true"
             >
-              {name[0]?.toUpperCase()}
-            </span>
-            {name}
-            {talking && <span className="ml-auto text-[11px] font-semibold text-clay">talking</span>}
+              <span
+                className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
+                  talking ? "bg-clay text-white" : "bg-line text-ink"
+                }`}
+                aria-hidden="true"
+              >
+                {c.name[0]?.toUpperCase()}
+              </span>
+              {c.name}
+              {talking && <span className="ml-auto text-[11px] font-semibold text-clay">talking</span>}
+            </button>
           </li>
         );
       })}
