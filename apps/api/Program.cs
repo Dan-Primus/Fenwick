@@ -88,6 +88,7 @@ if (app.Environment.IsDevelopment())
     await db.Database.MigrateAsync();
     await DevSeed.EnsurePlaceholderUserAsync(db);
     await DevSeed.EnsureDemoWorldAsync(db);
+    await WorldSeeder.SeedAsync(db);
 }
 
 app.UseHttpsRedirection();
