@@ -230,6 +230,35 @@ public class NpcTurnServiceTests
     }
 
     [Fact]
+    public async Task Scene_ReflectsTheWorldDate_AndTheSpeakersDerivedAge()
+    {
+        var (db, sessionId, mabelId) = await SeedAsync(); // Mabel is 68 at the epoch (default world date)
+        var spy = new SpyInferenceClient();
+
+        await Service(db, spy).TakeTurnAsync(sessionId, mabelId, "How old are you?");
+
+        var system = spy.LastMessages![0].Content;
+        Assert.Contains("1 December 2026", system);
+        Assert.Contains("You are 68 years old", system);
+    }
+
+    [Fact]
+    public async Task Scene_AgeTracksTheWorldDate_WhenTheClockMovesBack()
+    {
+        var (db, sessionId, mabelId) = await SeedAsync();
+        var session = await db.Sessions.FirstAsync(s => s.SessionId == sessionId);
+        session.WorldDate = WorldCalendar.Epoch.AddYears(-20); // 1 Dec 2006; Mabel is 48 then
+        await db.SaveChangesAsync();
+        var spy = new SpyInferenceClient();
+
+        await Service(db, spy).TakeTurnAsync(sessionId, mabelId, "How old are you?");
+
+        var system = spy.LastMessages![0].Content;
+        Assert.Contains("1 December 2006", system);
+        Assert.Contains("You are 48 years old", system);
+    }
+
+    [Fact]
     public async Task InteractionFloor_CapsDialogueBelowTheSessionRating()
     {
         // R session, but Mabel's own floor is PG — her dialogue must be held to PG.

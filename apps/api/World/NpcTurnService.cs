@@ -1,3 +1,4 @@
+using System.Globalization;
 using Fenwick.Api.Data;
 using Fenwick.Api.Domain;
 using Fenwick.Api.Rating;
@@ -90,7 +91,7 @@ public sealed class NpcTurnService(
         }
 
         // ---- Deterministic world state (fetched above) feeds the prompt scene ----
-        var sceneDescription = DescribeScene(snapshot, character.Name);
+        var sceneDescription = DescribeScene(snapshot, character.Name, session.WorldDate, derivedAge);
 
         // ---- Deterministic prompt assembly + single LLM call ----
         var recentTurns = recentEvents
@@ -181,13 +182,23 @@ public sealed class NpcTurnService(
         return new SceneContext(referents);
     }
 
-    /// <summary>Renders the deterministic world snapshot into a scene block, from the speaker's POV.</summary>
-    private static string DescribeScene(WorldSnapshot snapshot, string speakerName)
+    /// <summary>
+    /// Renders the deterministic world snapshot into a scene block, from the speaker's POV. Includes the
+    /// session's world date and the speaker's derived age at that date (SCRUM-6), so dialogue reflects a
+    /// time-skip. The speaker is always an addressable adult here, so the age is never that of a minor.
+    /// </summary>
+    private static string DescribeScene(WorldSnapshot snapshot, string speakerName, DateOnly worldDate, int? speakerAge)
     {
         var lines = new List<string>
         {
+            $"The date is {worldDate.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}.",
             $"It is {snapshot.TimeOfDay.ToString().ToLowerInvariant()} at the {snapshot.LocationName}."
         };
+
+        if (speakerAge is { } age)
+        {
+            lines.Add($"You are {age} years old right now.");
+        }
 
         var others = snapshot.Present
             .Where(p => !string.Equals(p.Name, speakerName, StringComparison.OrdinalIgnoreCase))
