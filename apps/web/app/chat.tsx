@@ -32,7 +32,28 @@ export function Chat() {
   const [isRendering, startRendering] = useTransition();
   const [isSkipping, startSkipping] = useTransition();
   const [resetKey, setResetKey] = useState(0);
+  const [fullscreen, setFullscreen] = useState(false);
   const transcriptRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  // The message box grows with its content, up to a cap, then scrolls. Recompute whenever the text
+  // changes (including when it is cleared after sending).
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [input]);
+
+  // Let Escape leave full screen.
+  useEffect(() => {
+    if (!fullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFullscreen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [fullscreen]);
 
   // Keep the selection to characters still present; default to the first when it empties out.
   function reconcileRoster(next: NpcInfo[]) {
@@ -213,7 +234,13 @@ export function Chat() {
             : "Connecting…";
 
   return (
-    <div className="flex w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-line bg-card shadow-[0_2px_0_var(--line)]">
+    <div
+      className={
+        fullscreen
+          ? "fixed inset-0 z-50 flex w-full flex-col overflow-hidden border-0 bg-card"
+          : "flex max-h-[calc(100dvh-10rem)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-line bg-card shadow-[0_2px_0_var(--line)]"
+      }
+    >
       {/* header */}
       <header className="flex items-center justify-between gap-4 border-b border-line-soft px-6 py-4">
         <div className="flex items-center gap-3.5">
@@ -245,6 +272,14 @@ export function Chat() {
           >
             New conversation
           </button>
+          <button
+            onClick={() => setFullscreen((f) => !f)}
+            title={fullscreen ? "Exit full screen (Esc)" : "Full screen"}
+            aria-pressed={fullscreen}
+            className="rounded-lg border border-line px-3 py-2 text-sm text-muted hover:text-ink"
+          >
+            {fullscreen ? "⤡ Exit" : "⤢ Full screen"}
+          </button>
         </div>
       </header>
 
@@ -253,9 +288,9 @@ export function Chat() {
       )}
 
       {/* two-column body */}
-      <div className="flex flex-col lg:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* left: conversation */}
-        <div className="flex min-w-0 flex-1 flex-col lg:border-r lg:border-line-soft">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col lg:border-r lg:border-line-soft">
           {presence && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line-soft bg-rail px-6 py-3 text-[13px] text-muted">
               <span className="inline-block h-2 w-2 rounded-full bg-gold" aria-hidden="true" />
@@ -269,7 +304,10 @@ export function Chat() {
             </div>
           )}
 
-          <div ref={transcriptRef} className="flex h-96 flex-col gap-3.5 overflow-y-auto bg-[#fbf6ea] px-6 py-5">
+          <div
+            ref={transcriptRef}
+            className="flex min-h-[24rem] flex-1 flex-col gap-3.5 overflow-y-auto bg-[#fbf6ea] px-6 pt-5 pb-28"
+          >
             {primary && selected.length === 1 && messages.length === 0 && !isSending && (
               <p className="text-xs italic text-faint">{primary.description}</p>
             )}
@@ -283,36 +321,42 @@ export function Chat() {
             )}
           </div>
 
-          <div className="flex gap-2.5 border-t border-line-soft p-4">
-            <label htmlFor="fenwick-input" className="sr-only">
-              {selected.length > 0 ? `Say something to ${thinkingNames}` : "Message"}
-            </label>
-            <input
-              id="fenwick-input"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-              disabled={selected.length === 0 || isSending}
-              placeholder={placeholder}
-              className="flex-1 rounded-lg border border-line bg-white px-3.5 py-2.5 text-[15px] text-ink outline-none placeholder:text-faint focus:border-clay"
-            />
-            <button
-              onClick={send}
-              disabled={!canSend}
-              className="rounded-lg border border-green-dark bg-green px-5 py-2.5 font-display text-[15px] text-cream hover:bg-green-dark disabled:opacity-40"
-            >
-              Send
-            </button>
+          {/* Floating composer: sits over the bottom of the chat and grows with the text. The padded
+              wrapper lets clicks fall through to the transcript; only the bar itself is interactive. */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 p-4">
+            <div className="pointer-events-auto flex items-end gap-2.5 rounded-xl border border-line bg-white/85 p-2 shadow-[0_6px_20px_rgba(90,64,30,0.18)] backdrop-blur">
+              <label htmlFor="fenwick-input" className="sr-only">
+                {selected.length > 0 ? `Say something to ${thinkingNames}` : "Message"}
+              </label>
+              <textarea
+                ref={inputRef}
+                id="fenwick-input"
+                rows={1}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    send();
+                  }
+                }}
+                disabled={selected.length === 0 || isSending}
+                placeholder={placeholder}
+                className="max-h-40 flex-1 resize-none self-center bg-transparent px-2 py-1.5 text-[15px] text-ink outline-none placeholder:text-faint"
+              />
+              <button
+                onClick={send}
+                disabled={!canSend}
+                className="rounded-lg border border-green-dark bg-green px-5 py-2.5 font-display text-[15px] text-cream hover:bg-green-dark disabled:opacity-40"
+              >
+                Send
+              </button>
+            </div>
           </div>
         </div>
 
         {/* right rail */}
-        <aside className="flex w-full flex-col bg-rail lg:w-80">
+        <aside className="flex w-full flex-col overflow-y-auto bg-rail lg:w-80">
           <WorldDateControl
             worldDate={worldDate}
             disabled={!sessionId || isSkipping}
