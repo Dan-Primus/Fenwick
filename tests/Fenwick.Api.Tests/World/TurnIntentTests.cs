@@ -138,32 +138,38 @@ public class TurnIntentTests
     }
 
     [Fact]
-    public async Task Establish_IsAcknowledged_WithoutSpeaking_Writing_Ticking_OrModelCall()
+    public async Task Establish_RecordsBeliefs_WithoutSpeaking_Ticking_OrModelCall()
     {
         var (db, sessionId) = await SeedAsync();
         var spy = new SpyInferenceClient();
 
-        var result = await Service(db, spy)
-            .RecognizeEstablishAsync(sessionId, "A storm rolls in over the cove that evening.");
+        var result = await Service(db, spy).EstablishAsync(
+            sessionId, "A storm rolls in over the cove that evening.", KnowledgeScope.EveryonePresent, []);
 
         Assert.False(result.Blocked);
         Assert.True(result.Acknowledged);
-        Assert.Equal(0, spy.CallCount);
-        Assert.Empty(db.MemoryEvents);
+        // Everyone present (the two adults; the minor is reference-only and never present) learns it.
+        Assert.Equal(new[] { "Mabel", "Walt" }, result.Recipients.OrderBy(n => n).ToArray());
+
+        Assert.Equal(0, spy.CallCount); // a beat is not spoken — no model call
+        Assert.All(db.MemoryEvents, e => Assert.Equal(MemoryKind.Fact, e.Kind));
+        Assert.Equal(2, db.MemoryEvents.Count());
         var session = await db.Sessions.FirstAsync(s => s.SessionId == sessionId);
-        Assert.Equal(0, session.Tick);
+        Assert.Equal(0, session.Tick); // the clock does not advance
     }
 
     [Fact]
-    public async Task Establish_BlockedBeat_IsNotAcknowledged_NoModelCall()
+    public async Task Establish_BlockedBeat_IsNotAcknowledged_NoModelCall_NoWrite()
     {
         var (db, sessionId) = await SeedAsync(ContentRating.R);
         var spy = new SpyInferenceClient();
 
-        var result = await Service(db, spy).RecognizeEstablishAsync(sessionId, "I want to kiss Alice");
+        var result = await Service(db, spy).EstablishAsync(
+            sessionId, "I want to kiss Alice", KnowledgeScope.EveryonePresent, []);
 
         Assert.True(result.Blocked);
         Assert.False(result.Acknowledged);
+        Assert.Empty(result.Recipients);
         Assert.Equal(0, spy.CallCount);
         Assert.Empty(db.MemoryEvents);
     }

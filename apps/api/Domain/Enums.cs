@@ -58,8 +58,22 @@ public enum TurnIntent
     Direct,
 
     /// <summary>A world/story beat, not dialogue: recognized and routed, never spoken as player dialogue.
-    /// Recording it into shared world knowledge is a later story (SCRUM-9/10).</summary>
+    /// An Establish beat is recorded as a held belief for a chosen <see cref="KnowledgeScope"/>.</summary>
     Establish
+}
+
+/// <summary>
+/// Who learns an <see cref="TurnIntent.Establish"/> beat (SCRUM-9). Memory is partitioned per character,
+/// so a told fact is never omniscient — it reaches only the chosen set.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<KnowledgeScope>))]
+public enum KnowledgeScope
+{
+    /// <summary>Only the character(s) currently being addressed learn the beat.</summary>
+    ThisCharacter,
+
+    /// <summary>Every character physically present in the deterministic scene learns the beat (perception).</summary>
+    EveryonePresent
 }
 
 /// <summary>Whether an image asset was model-generated or user-uploaded (untrusted until scored).</summary>

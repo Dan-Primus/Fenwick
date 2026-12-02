@@ -41,13 +41,20 @@ public class RoundController(NpcTurnService turnService) : ControllerBase
                 case TurnIntent.Direct:
                 {
                     var draft = await turnService.DraftPlayerLineAsync(sessionId, request.Input, cancellationToken);
-                    return new RoundResponse(draft.Blocked, draft.BlockReason, TurnIntent.Direct, [], draft.Draft);
+                    return new RoundResponse(draft.Blocked, draft.BlockReason, TurnIntent.Direct, [], draft.Draft, []);
                 }
 
                 case TurnIntent.Establish:
                 {
-                    var beat = await turnService.RecognizeEstablishAsync(sessionId, request.Input, cancellationToken);
-                    return new RoundResponse(beat.Blocked, beat.BlockReason, TurnIntent.Establish, [], null);
+                    if (request.Scope == KnowledgeScope.ThisCharacter
+                        && (request.CharacterIds is null || request.CharacterIds.Count == 0))
+                    {
+                        return BadRequest("Establishing to this character needs a character selected.");
+                    }
+
+                    var beat = await turnService.EstablishAsync(
+                        sessionId, request.Input, request.Scope, request.CharacterIds ?? [], cancellationToken);
+                    return new RoundResponse(beat.Blocked, beat.BlockReason, TurnIntent.Establish, [], null, beat.Recipients);
                 }
 
                 case TurnIntent.Say:
@@ -65,7 +72,8 @@ public class RoundController(NpcTurnService turnService) : ControllerBase
                         result.BlockReason,
                         TurnIntent.Say,
                         result.Replies.Select(r => new RoundReply(r.CharacterId, r.CharacterName, r.Reply)).ToList(),
-                        null);
+                        null,
+                        []);
                 }
             }
         }
@@ -80,18 +88,26 @@ public class RoundController(NpcTurnService turnService) : ControllerBase
     }
 }
 
-/// <summary>A turn request. <see cref="Intent"/> defaults to <see cref="TurnIntent.Say"/> when omitted.</summary>
-public record RoundRequest(IReadOnlyList<Guid> CharacterIds, string Input, TurnIntent Intent = TurnIntent.Say);
+/// <summary>
+/// A turn request. <see cref="Intent"/> defaults to <see cref="TurnIntent.Say"/> when omitted;
+/// <see cref="Scope"/> applies only to Establish and defaults to everyone present.
+/// </summary>
+public record RoundRequest(
+    IReadOnlyList<Guid> CharacterIds,
+    string Input,
+    TurnIntent Intent = TurnIntent.Say,
+    KnowledgeScope Scope = KnowledgeScope.EveryonePresent);
 
 /// <summary>
-/// A turn result. <see cref="Replies"/> is populated for Say; <see cref="Draft"/> for Direct; Establish
-/// carries neither (a non-blocked Establish is simply acknowledged). <see cref="Intent"/> echoes what ran.
+/// A turn result. <see cref="Replies"/> is populated for Say; <see cref="Draft"/> for Direct; for Establish
+/// <see cref="Recipients"/> names the characters who learned the beat. <see cref="Intent"/> echoes what ran.
 /// </summary>
 public record RoundResponse(
     bool Blocked,
     string? BlockReason,
     TurnIntent Intent,
     IReadOnlyList<RoundReply> Replies,
-    string? Draft);
+    string? Draft,
+    IReadOnlyList<string> Recipients);
 
 public record RoundReply(Guid CharacterId, string CharacterName, string Reply);
