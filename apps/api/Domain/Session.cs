@@ -65,6 +65,15 @@ public class MemoryEvent
 
     public int TurnIndex { get; set; }
 
+    /// <summary>
+    /// The session's world date (SCRUM-6) when this event happened. Memory is a filtered view over
+    /// these timestamped events: a character's recalled turns are only those at or before the session's
+    /// current world date, so rewinding the clock hides events that are "future" relative to it (and
+    /// moving forward again brings them back). Defaults to the world epoch for events written before
+    /// this field existed.
+    /// </summary>
+    public DateOnly WorldDate { get; set; } = Fenwick.Api.World.WorldCalendar.Epoch;
+
     public MemoryKind Kind { get; set; }
 
     /// <summary>Who produced this event: <see cref="World.Speakers.Player"/> or a character name.</summary>
