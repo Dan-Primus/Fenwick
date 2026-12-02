@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import {
   startChat,
+  resumeChat,
+  listSessions,
   sendRound,
   getPresence,
   getRoster,
@@ -10,6 +12,7 @@ import {
   renderPortrait,
   type NpcInfo,
   type Presence,
+  type SessionSummary,
 } from "./actions";
 
 type Message =
@@ -18,6 +21,12 @@ type Message =
   | { kind: "system"; text: string };
 
 export function Chat() {
+  // "home" shows the list of past conversations + a "start new" button; "chat" is a live session.
+  // We no longer create a session on page load — one is created only when the player starts or resumes
+  // one, so idle visits stop piling up empty sessions.
+  const [view, setView] = useState<"home" | "chat">("home");
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [loadingHome, setLoadingHome] = useState(true);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -31,6 +40,7 @@ export function Chat() {
   const [isSending, startSending] = useTransition();
   const [isRendering, startRendering] = useTransition();
   const [isSkipping, startSkipping] = useTransition();
+  const [isEntering, startEntering] = useTransition();
   const [resetKey, setResetKey] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -64,31 +74,69 @@ export function Chat() {
     });
   }
 
-  // Load (or reload) the session + roster. The effect awaits before any setState so it never updates
-  // state synchronously during render (react-hooks/set-state-in-effect); the reset button re-keys it.
+  // Load (or reload) the list of past conversations for the home screen. The effect awaits before any
+  // setState so it never updates state synchronously during render (react-hooks/set-state-in-effect);
+  // re-keying (goHome) re-runs it.
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const result = await startChat();
+      const list = await listSessions();
       if (cancelled) return;
-      if (!result.ok) {
-        setStartError(result.error);
-        return;
-      }
-      setSessionId(result.sessionId);
-      setWorldDateState(result.worldDate);
-      const [p, r] = await Promise.all([getPresence(result.sessionId), getRoster(result.sessionId)]);
-      if (cancelled) return;
-      setPresence(p);
-      setRoster(r);
-      setSelectedIds(r.length > 0 ? [r[0].id] : []);
+      setSessions(list);
+      setLoadingHome(false);
     })();
     return () => {
       cancelled = true;
     };
   }, [resetKey]);
 
-  function restart() {
+  // Load who's here + the roster for a session we've just entered, and pick an addressable NPC.
+  async function loadSceneFor(id: string) {
+    const [p, r] = await Promise.all([getPresence(id), getRoster(id)]);
+    setPresence(p);
+    setRoster(r);
+    setSelectedIds(r.length > 0 ? [r[0].id] : []);
+  }
+
+  // Start a brand-new conversation (creates the session server-side) and drop into it.
+  function startNew() {
+    if (isEntering) return;
+    setStartError(null);
+    startEntering(async () => {
+      const result = await startChat();
+      if (!result.ok) {
+        setStartError(result.error);
+        return;
+      }
+      setSessionId(result.sessionId);
+      setWorldDateState(result.worldDate);
+      setMessages([]);
+      await loadSceneFor(result.sessionId);
+      setView("chat");
+    });
+  }
+
+  // Reopen a past conversation: its world date, its transcript, and the live scene.
+  function resume(summary: SessionSummary) {
+    if (isEntering) return;
+    setStartError(null);
+    startEntering(async () => {
+      const result = await resumeChat(summary.sessionId);
+      if (!result.ok) {
+        setStartError(result.error);
+        return;
+      }
+      setSessionId(result.sessionId);
+      setWorldDateState(result.worldDate);
+      setMessages(result.transcript);
+      await loadSceneFor(result.sessionId);
+      setView("chat");
+    });
+  }
+
+  // Leave the live session and return to the conversation list (reloading it so the one we just left,
+  // with its new last line, floats to the top).
+  function goHome() {
     setStartError(null);
     setMessages([]);
     setSessionId(null);
@@ -98,6 +146,9 @@ export function Chat() {
     setSelectedIds([]);
     setWorldDateState(null);
     setPortrait({ dataUrl: null, note: null });
+    setFullscreen(false);
+    setLoadingHome(true);
+    setView("home");
     setResetKey((k) => k + 1);
   }
 
@@ -197,14 +248,26 @@ export function Chat() {
   if (startError) {
     return (
       <div className="w-full max-w-md rounded-xl border border-line bg-card p-6 shadow-[0_2px_0_var(--line)]">
-        <p className="text-sm text-clay">Couldn’t start: {startError}</p>
+        <p className="text-sm text-clay">Something went wrong: {startError}</p>
         <button
-          onClick={restart}
+          onClick={goHome}
           className="mt-3 rounded-md border border-line px-3 py-1.5 text-sm text-muted hover:text-ink"
         >
-          Retry
+          Back to conversations
         </button>
       </div>
+    );
+  }
+
+  if (view === "home") {
+    return (
+      <HomeScreen
+        sessions={sessions}
+        loading={loadingHome}
+        busy={isEntering}
+        onStartNew={startNew}
+        onResume={resume}
+      />
     );
   }
 
@@ -266,10 +329,10 @@ export function Chat() {
             {isRendering ? "Rendering…" : "Portrait"}
           </button>
           <button
-            onClick={restart}
+            onClick={goHome}
             className="rounded-lg border border-line px-3.5 py-2 text-sm text-muted hover:text-ink"
           >
-            New conversation
+            ← Conversations
           </button>
           <button
             onClick={() => setFullscreen((f) => !f)}
@@ -386,6 +449,94 @@ export function Chat() {
             </div>
           </div>
         </aside>
+      </div>
+    </div>
+  );
+}
+
+// --- Home: the list of past conversations + a "start new" entry point ---
+
+/** A compact "time since" label for a session's last activity (an ISO date-time string). */
+function formatRelative(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "";
+  const secs = Math.round((Date.now() - then) / 1000);
+  if (secs < 60) return "just now";
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.round(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return formatWorldDate(iso.slice(0, 10));
+}
+
+function HomeScreen({
+  sessions,
+  loading,
+  busy,
+  onStartNew,
+  onResume,
+}: {
+  sessions: SessionSummary[];
+  loading: boolean;
+  busy: boolean;
+  onStartNew: () => void;
+  onResume: (s: SessionSummary) => void;
+}) {
+  return (
+    <div className="flex max-h-[calc(100dvh-10rem)] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-line bg-card shadow-[0_2px_0_var(--line)]">
+      <header className="flex items-center justify-between gap-4 border-b border-line-soft px-6 py-4">
+        <div>
+          <h2 className="font-display text-xl font-semibold leading-none text-ink-strong">
+            Halden Cove
+          </h2>
+          <p className="mt-1.5 text-[13px] text-muted">Pick up where you left off, or start fresh.</p>
+        </div>
+        <button
+          onClick={onStartNew}
+          disabled={busy}
+          className="shrink-0 rounded-lg border border-green-dark bg-green px-4 py-2 font-display text-[15px] text-cream hover:bg-green-dark disabled:opacity-40"
+        >
+          {busy ? "Opening…" : "+ New conversation"}
+        </button>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+        {loading ? (
+          <p className="px-2 py-6 text-sm italic text-faint">Loading your conversations…</p>
+        ) : sessions.length === 0 ? (
+          <p className="px-2 py-6 text-sm italic text-faint">
+            No conversations yet. Start a new one to meet the folk of Halden Cove.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {sessions.map((s) => (
+              <li key={s.sessionId}>
+                <button
+                  onClick={() => onResume(s)}
+                  disabled={busy}
+                  className="flex w-full flex-col gap-1 rounded-lg border border-line bg-[#fbf6ea] px-4 py-3 text-left transition-colors hover:border-clay/60 disabled:opacity-50"
+                >
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="font-display text-[15px] text-ink-strong">
+                      {s.participants.length > 0 ? s.participants.join(", ") : "Conversation"}
+                    </span>
+                    <span className="shrink-0 text-xs text-faint">{formatRelative(s.lastActiveAt)}</span>
+                  </div>
+                  {s.preview && <p className="line-clamp-1 text-[13px] text-muted">{s.preview}</p>}
+                  <div className="mt-0.5 flex items-center gap-2 text-[11px] text-faint">
+                    <span>
+                      {s.turnCount} {s.turnCount === 1 ? "turn" : "turns"}
+                    </span>
+                    <span className="text-line">·</span>
+                    <span>{formatWorldDate(s.worldDate)}</span>
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );

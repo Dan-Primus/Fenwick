@@ -427,7 +427,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["SessionSummaryResponse"][];
+                        "application/json": components["schemas"]["SessionSummaryResponse"][];
+                        "text/json": components["schemas"]["SessionSummaryResponse"][];
+                    };
+                };
+            };
+        };
         put?: never;
         post: {
             parameters: {
@@ -457,6 +478,56 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/Sessions/{sessionId}/transcript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["TranscriptResponse"];
+                        "application/json": components["schemas"]["TranscriptResponse"];
+                        "text/json": components["schemas"]["TranscriptResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -808,12 +879,40 @@ export interface components {
             /** Format: date-time */
             lastActiveAt: string;
         };
+        SessionSummaryResponse: {
+            /** Format: uuid */
+            sessionId: string;
+            contentRating: components["schemas"]["ContentRating"];
+            commercialMode: boolean;
+            /** Format: date */
+            worldDate: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastActiveAt: string;
+            /** Format: int32 */
+            turnCount: number | string;
+            participants: string[];
+            preview: null | string;
+        };
         SetWorldDateRequest: {
             /** Format: date */
             worldDate: string;
         };
         /** @enum {unknown} */
         TimeOfDay: "Morning" | "Afternoon" | "Evening" | "Night";
+        TranscriptLine: {
+            isPlayer: boolean;
+            speaker: null | string;
+            content: string;
+            /** Format: date */
+            worldDate: string;
+        };
+        TranscriptResponse: {
+            /** Format: uuid */
+            sessionId: string;
+            lines: components["schemas"]["TranscriptLine"][];
+        };
         TurnRequest: {
             input: string;
         };
