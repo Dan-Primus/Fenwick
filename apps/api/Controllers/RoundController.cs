@@ -1,12 +1,19 @@
+using Fenwick.Api.Domain;
 using Fenwick.Api.World;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Fenwick.Api.Controllers;
 
 /// <summary>
-/// The multi-character round endpoint: one input, several present characters answering in order, each
-/// seeing the earlier replies, and the world clock advancing once. The minor-safety gate runs on the
-/// input before any model call — a blocked input refuses the whole round and never reaches the LLM.
+/// The turn endpoint (SCRUM-8). One input, carried out according to its <see cref="TurnIntent"/>:
+/// <list type="bullet">
+/// <item><b>Say</b> (default): a multi-character round — the selected present characters answer in order,
+/// each seeing the earlier replies, and the world clock advances once.</item>
+/// <item><b>Direct</b>: the model drafts the player's own line and returns it for the player to edit; it
+/// writes nothing and commits nothing (the player re-sends it as Say).</item>
+/// <item><b>Establish</b>: a world/story beat — recognized but not spoken (full handling is a later story).</item>
+/// </list>
+/// The minor-safety gate runs on the input before any model call or write, for every intent.
 /// </summary>
 [ApiController]
 [Route("api/sessions/{sessionId:guid}/round")]
@@ -27,18 +34,40 @@ public class RoundController(NpcTurnService turnService) : ControllerBase
             return BadRequest("Input is required.");
         }
 
-        if (request.CharacterIds is null || request.CharacterIds.Count == 0)
-        {
-            return BadRequest("At least one character is required.");
-        }
-
         try
         {
-            var result = await turnService.TakeRoundAsync(sessionId, request.CharacterIds, request.Input, cancellationToken);
-            return new RoundResponse(
-                result.Blocked,
-                result.BlockReason,
-                result.Replies.Select(r => new RoundReply(r.CharacterId, r.CharacterName, r.Reply)).ToList());
+            switch (request.Intent)
+            {
+                case TurnIntent.Direct:
+                {
+                    var draft = await turnService.DraftPlayerLineAsync(sessionId, request.Input, cancellationToken);
+                    return new RoundResponse(draft.Blocked, draft.BlockReason, TurnIntent.Direct, [], draft.Draft);
+                }
+
+                case TurnIntent.Establish:
+                {
+                    var beat = await turnService.RecognizeEstablishAsync(sessionId, request.Input, cancellationToken);
+                    return new RoundResponse(beat.Blocked, beat.BlockReason, TurnIntent.Establish, [], null);
+                }
+
+                case TurnIntent.Say:
+                default:
+                {
+                    if (request.CharacterIds is null || request.CharacterIds.Count == 0)
+                    {
+                        return BadRequest("At least one character is required.");
+                    }
+
+                    var result = await turnService.TakeRoundAsync(
+                        sessionId, request.CharacterIds, request.Input, cancellationToken);
+                    return new RoundResponse(
+                        result.Blocked,
+                        result.BlockReason,
+                        TurnIntent.Say,
+                        result.Replies.Select(r => new RoundReply(r.CharacterId, r.CharacterName, r.Reply)).ToList(),
+                        null);
+                }
+            }
         }
         catch (CharacterUnavailableException ex)
         {
@@ -51,8 +80,18 @@ public class RoundController(NpcTurnService turnService) : ControllerBase
     }
 }
 
-public record RoundRequest(IReadOnlyList<Guid> CharacterIds, string Input);
+/// <summary>A turn request. <see cref="Intent"/> defaults to <see cref="TurnIntent.Say"/> when omitted.</summary>
+public record RoundRequest(IReadOnlyList<Guid> CharacterIds, string Input, TurnIntent Intent = TurnIntent.Say);
 
-public record RoundResponse(bool Blocked, string? BlockReason, IReadOnlyList<RoundReply> Replies);
+/// <summary>
+/// A turn result. <see cref="Replies"/> is populated for Say; <see cref="Draft"/> for Direct; Establish
+/// carries neither (a non-blocked Establish is simply acknowledged). <see cref="Intent"/> echoes what ran.
+/// </summary>
+public record RoundResponse(
+    bool Blocked,
+    string? BlockReason,
+    TurnIntent Intent,
+    IReadOnlyList<RoundReply> Replies,
+    string? Draft);
 
 public record RoundReply(Guid CharacterId, string CharacterName, string Reply);

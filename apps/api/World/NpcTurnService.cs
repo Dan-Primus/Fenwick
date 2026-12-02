@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Fenwick.Api.Data;
 using Fenwick.Api.Domain;
 using Fenwick.Api.Rating;
@@ -19,6 +20,20 @@ public sealed record NpcReply(Guid CharacterId, string CharacterName, string Rep
 /// replies and the clock does not advance. Otherwise <see cref="Replies"/> is in speaking order.
 /// </summary>
 public sealed record NpcRoundResult(bool Blocked, string? BlockReason, IReadOnlyList<NpcReply> Replies);
+
+/// <summary>
+/// Result of a <see cref="TurnIntent.Direct"/> draft: the player-character's suggested line. Nothing is
+/// written — the player accepts or edits <see cref="Draft"/> and then sends it as <see cref="TurnIntent.Say"/>
+/// to commit. A blocked stage direction never reached the model and carries no draft.
+/// </summary>
+public sealed record PlayerDraftResult(bool Blocked, string? BlockReason, string? Draft);
+
+/// <summary>
+/// Result of recognizing a <see cref="TurnIntent.Establish"/> beat. For SCRUM-8 the beat is only gated
+/// and acknowledged — it is not spoken to anyone and nothing is written; recording it into shared world
+/// knowledge is a later story.
+/// </summary>
+public sealed record EstablishResult(bool Blocked, string? BlockReason, bool Acknowledged);
 
 /// <summary>
 /// Drives a single NPC utterance (§4.4): minor-safety gate FIRST, then deterministic prompt
@@ -284,6 +299,129 @@ public sealed class NpcTurnService(
         }
 
         return new NpcRoundResult(false, null, replies);
+    }
+
+    /// <summary>
+    /// <see cref="TurnIntent.Direct"/>: the player gives a stage direction ("have me gently decline") and the
+    /// model drafts the <em>player-character's</em> line in the first person. The minor-safety gate runs on the
+    /// direction FIRST — a blocked direction never reaches the model. Nothing is written: no memory event, no
+    /// tick. The player accepts or edits the draft and then sends it as <see cref="TurnIntent.Say"/> to commit.
+    /// </summary>
+    public async Task<PlayerDraftResult> DraftPlayerLineAsync(
+        Guid sessionId,
+        string direction,
+        CancellationToken cancellationToken = default)
+    {
+        var session = await db.Sessions
+            .Include(s => s.Modes)
+            .FirstOrDefaultAsync(s => s.SessionId == sessionId, cancellationToken)
+            ?? throw new KeyNotFoundException($"Session {sessionId} not found.");
+
+        // Gate FIRST — before any model call or write, exactly as Say does (no new bypass).
+        var (blocked, reason) = await GateAsync(session, direction, cancellationToken);
+        if (blocked)
+        {
+            return new PlayerDraftResult(true, reason, null);
+        }
+
+        var snapshot = await worldState.GetSnapshotAsync(sessionId, cancellationToken: cancellationToken);
+        var messages = BuildDraftPrompt(session, snapshot, direction);
+        var draft = await inference.CompleteAsync(messages, cancellationToken);
+
+        return new PlayerDraftResult(false, null, CleanDraft(draft));
+    }
+
+    /// <summary>Tidies a drafted line for dropping into the player's input box: trims whitespace and a
+    /// single pair of wrapping quotes the model sometimes adds despite being asked not to.</summary>
+    private static string CleanDraft(string raw)
+    {
+        var text = raw.Trim();
+        if (text.Length >= 2 && text[0] == '"' && text[^1] == '"')
+        {
+            text = text[1..^1].Trim();
+        }
+        return text;
+    }
+
+    /// <summary>
+    /// <see cref="TurnIntent.Establish"/>: a world/story beat, not dialogue. For SCRUM-8 it is only gated and
+    /// recognized — the beat is not spoken to anyone and nothing is written. Recording it into shared world
+    /// knowledge (and deciding who perceives it) is SCRUM-9/10. The gate still runs first, like every intent.
+    /// </summary>
+    public async Task<EstablishResult> RecognizeEstablishAsync(
+        Guid sessionId,
+        string input,
+        CancellationToken cancellationToken = default)
+    {
+        var session = await db.Sessions
+            .Include(s => s.Modes)
+            .FirstOrDefaultAsync(s => s.SessionId == sessionId, cancellationToken)
+            ?? throw new KeyNotFoundException($"Session {sessionId} not found.");
+
+        var (blocked, reason) = await GateAsync(session, input, cancellationToken);
+        if (blocked)
+        {
+            return new EstablishResult(true, reason, false);
+        }
+
+        return new EstablishResult(false, null, Acknowledged: true);
+    }
+
+    /// <summary>
+    /// Runs the config-immune minor-safety gate on an arbitrary player input for a session, building the same
+    /// minor roster + coreference scene the Say paths use. Shared by Direct and Establish so every intent is
+    /// gated identically before any model call or write.
+    /// </summary>
+    private async Task<(bool Blocked, string? Reason)> GateAsync(Session session, string input, CancellationToken ct)
+    {
+        var rating = session.Modes?.ContentRating ?? ContentRating.G;
+        var commercial = session.Modes?.CommercialMode ?? false;
+
+        var minorRoster = await LoadMinorRosterAsync(session.WorldDate, ct);
+        var minorIds = minorRoster.Select(m => m.CharacterId).ToHashSet();
+        var recent = await db.MemoryEvents
+            .Where(m => m.SessionId == session.SessionId)
+            .OrderByDescending(m => m.TurnIndex)
+            .Take(RecentTurnWindow)
+            .ToListAsync(ct);
+        var scene = BuildScene(recent, await AllCharacterNamesAsync(ct), minorIds);
+
+        var decision = await minorSafety.EvaluateAndLogAsync(
+            new MinorSafetyRequest(input, minorRoster, scene),
+            new SessionSafetyContext(session.SessionId, rating, commercial),
+            ct);
+
+        return (decision.Blocked, decision.Reason);
+    }
+
+    /// <summary>
+    /// Prompt for a Direct draft: write ONE first-person line for the player, carrying out the stage direction
+    /// and fitting the deterministic scene. The player edits/accepts before anything is committed.
+    /// </summary>
+    private static IReadOnlyList<Inference.ChatMessage> BuildDraftPrompt(Session session, WorldSnapshot snapshot, string direction)
+    {
+        var role = string.IsNullOrWhiteSpace(session.PlayerRole) ? "a visitor to the town" : session.PlayerRole!;
+
+        var others = snapshot.Present.Select(p => p.Name).ToList();
+        var system = new StringBuilder();
+        system.AppendLine("You help a player speak in a text roleplay set in a small town.");
+        system.AppendLine($"The player is {role}.");
+        system.AppendLine(
+            $"Scene: it is {snapshot.TimeOfDay.ToString().ToLowerInvariant()} at the {snapshot.LocationName}.");
+        if (others.Count > 0)
+        {
+            system.AppendLine($"Present: {string.Join(", ", others)}.");
+        }
+        system.AppendLine();
+        system.AppendLine(
+            "Write ONE line of dialogue for the PLAYER to say, in the first person, carrying out the stage direction below.");
+        system.Append("Return only the spoken line — no quotation marks, no narration, no name prefix.");
+
+        return new List<Inference.ChatMessage>
+        {
+            new(Inference.ChatRole.System, system.ToString()),
+            new(Inference.ChatRole.User, $"Stage direction: {direction}")
+        };
     }
 
     private async Task<IReadOnlyList<MinorReferent>> LoadMinorRosterAsync(DateOnly worldDate, CancellationToken ct)

@@ -208,6 +208,57 @@ export async function sendRound(
   };
 }
 
+export type DraftResult =
+  | { ok: true; blocked: boolean; blockReason: string | null; draft: string | null }
+  | { ok: false; error: string };
+
+/**
+ * SCRUM-8 "Direct": the player gives a stage direction and the model drafts the player's own line for
+ * them to edit, then send as a normal "Say". The minor-safety gate runs server-side first; nothing is
+ * written — this only returns a suggestion. Selected characters are passed for scene flavour only.
+ */
+export async function draftLine(
+  sessionId: string,
+  characterIds: string[],
+  direction: string,
+): Promise<DraftResult> {
+  const client = createFenwickClient(API_BASE_URL);
+  const { data, response } = await client.POST("/api/sessions/{sessionId}/round", {
+    params: { path: { sessionId } },
+    body: { characterIds, input: direction, intent: "Direct" },
+  });
+  if (!data) {
+    return { ok: false, error: `Draft failed (HTTP ${response.status})` };
+  }
+  return {
+    ok: true,
+    blocked: data.blocked ?? false,
+    blockReason: data.blockReason ?? null,
+    draft: data.draft ?? null,
+  };
+}
+
+export type EstablishResult =
+  | { ok: true; blocked: boolean; blockReason: string | null }
+  | { ok: false; error: string };
+
+/**
+ * SCRUM-8 "Establish": a world/story beat, not dialogue. For now it is only recognized (and gated) —
+ * it is not spoken to anyone and nothing is written; recording it into shared world knowledge is a
+ * later story. The minor-safety gate still runs server-side first.
+ */
+export async function establishBeat(sessionId: string, input: string): Promise<EstablishResult> {
+  const client = createFenwickClient(API_BASE_URL);
+  const { data, response } = await client.POST("/api/sessions/{sessionId}/round", {
+    params: { path: { sessionId } },
+    body: { characterIds: [], input, intent: "Establish" },
+  });
+  if (!data) {
+    return { ok: false, error: `Establish failed (HTTP ${response.status})` };
+  }
+  return { ok: true, blocked: data.blocked ?? false, blockReason: data.blockReason ?? null };
+}
+
 export type PortraitResult =
   | { ok: true; approved: boolean; status: string; dataUrl: string | null }
   | { ok: false; error: string };

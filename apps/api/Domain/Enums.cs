@@ -43,6 +43,25 @@ public enum MemoryKind
     Summary
 }
 
+/// <summary>
+/// What a player's turn input <em>is</em> (SCRUM-8). <see cref="Say"/> is the default and the only one
+/// that commits dialogue; the others never write until the player acts on their result.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<TurnIntent>))]
+public enum TurnIntent
+{
+    /// <summary>The player's exact words, spoken as-is and committed as the player side of the exchange.</summary>
+    Say,
+
+    /// <summary>A stage direction: the model drafts the player-character's line for the player to accept
+    /// or edit before it is committed. The draft itself writes nothing.</summary>
+    Direct,
+
+    /// <summary>A world/story beat, not dialogue: recognized and routed, never spoken as player dialogue.
+    /// Recording it into shared world knowledge is a later story (SCRUM-9/10).</summary>
+    Establish
+}
+
 /// <summary>Whether an image asset was model-generated or user-uploaded (untrusted until scored).</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ImageSource>))]
 public enum ImageSource

@@ -6,6 +6,8 @@ import {
   resumeChat,
   listSessions,
   sendRound,
+  draftLine,
+  establishBeat,
   getPresence,
   getRoster,
   setWorldDate,
@@ -14,6 +16,9 @@ import {
   type Presence,
   type SessionSummary,
 } from "./actions";
+
+/** SCRUM-8 turn intents: say verbatim, direct (let the model draft your line), or establish a beat. */
+type TurnIntent = "Say" | "Direct" | "Establish";
 
 type Message =
   | { kind: "player"; text: string }
@@ -31,6 +36,7 @@ export function Chat() {
   const [startError, setStartError] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
+  const [intent, setIntent] = useState<TurnIntent>("Say");
   const [presence, setPresence] = useState<Presence | null>(null);
   // The present, addressable roster and which of them the next message goes to (multi-select).
   const [roster, setRoster] = useState<NpcInfo[]>([]);
@@ -213,25 +219,68 @@ export function Chat() {
     transcriptRef.current?.scrollTo({ top: transcriptRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, isSending]);
 
+  const blockNote = (reason: string | null) =>
+    `🛡 Blocked by the minor-safety gate — ${reason}`;
+
   function send() {
     const text = input.trim();
-    const targets = selected;
-    if (!text || !sessionId || targets.length === 0 || isSending) return;
+    if (!text || !sessionId || isSending) return;
+    // Say needs someone to answer; Direct/Establish don't address anyone.
+    if (intent === "Say" && selected.length === 0) return;
 
+    if (intent === "Direct") {
+      // Ask the model to draft the player's own line from a stage direction. Nothing is committed: the
+      // draft replaces the input for the player to edit, and the intent flips back to Say to send it.
+      const direction = text;
+      startSending(async () => {
+        const result = await draftLine(sessionId, selected.map((t) => t.id), direction);
+        if (!result.ok) {
+          setMessages((m) => [...m, { kind: "system", text: `⚠ ${result.error}` }]);
+        } else if (result.blocked) {
+          setMessages((m) => [...m, { kind: "system", text: blockNote(result.blockReason) }]);
+        } else if (result.draft) {
+          setInput(result.draft);
+          setIntent("Say");
+          setMessages((m) => [
+            ...m,
+            { kind: "system", text: "✍️ Drafted your line — edit it if you like, then Send." },
+          ]);
+        }
+      });
+      return;
+    }
+
+    if (intent === "Establish") {
+      // A world/story beat: recognized and gated, but not spoken to anyone (full handling is a later story).
+      const beat = text;
+      setInput("");
+      startSending(async () => {
+        const result = await establishBeat(sessionId, beat);
+        if (!result.ok) {
+          setMessages((m) => [...m, { kind: "system", text: `⚠ ${result.error}` }]);
+        } else if (result.blocked) {
+          setMessages((m) => [...m, { kind: "system", text: blockNote(result.blockReason) }]);
+        } else {
+          setMessages((m) => [
+            ...m,
+            { kind: "system", text: `📝 Noted as a story beat: “${beat}”. (Not acted on yet.)` },
+          ]);
+        }
+      });
+      return;
+    }
+
+    // Say: one round — the selected characters answer in order, each seeing the earlier replies, and the
+    // world clock advances once (the server orchestrates it).
+    const targets = selected;
     setMessages((m) => [...m, { kind: "player", text }]);
     setInput("");
-
     startSending(async () => {
-      // One round: the selected characters answer in order, each seeing the earlier replies, and the
-      // world clock advances once (the server orchestrates it).
       const result = await sendRound(sessionId, targets.map((t) => t.id), text);
       if (!result.ok) {
         setMessages((m) => [...m, { kind: "system", text: `⚠ ${result.error}` }]);
       } else if (result.blocked) {
-        setMessages((m) => [
-          ...m,
-          { kind: "system", text: `🛡 Blocked by the minor-safety gate — ${result.blockReason}` },
-        ]);
+        setMessages((m) => [...m, { kind: "system", text: blockNote(result.blockReason) }]);
       } else {
         setMessages((m) => [
           ...m,
@@ -283,17 +332,23 @@ export function Chat() {
         ? selected[0].name
         : `${selected[0].name} +${selected.length - 1}`;
   const thinkingNames = selected.map((c) => c.name).join(", ");
-  const canSend = selected.length > 0 && !isSending && input.trim().length > 0;
+  const needsTarget = intent === "Say";
+  const canSend = !isSending && input.trim().length > 0 && (!needsTarget || selected.length > 0);
+  const sendLabel = intent === "Direct" ? "Draft" : intent === "Establish" ? "Establish" : "Send";
   const placeholder =
-    selected.length === 1
-      ? `Say something to ${selected[0].name}…`
-      : selected.length > 1
-        ? `Say something to ${selected.length} people…`
-        : roster.length > 0
-          ? "Pick someone from “Who’s here”…"
-          : sessionId
-            ? "No one here to talk to…"
-            : "Connecting…";
+    intent === "Direct"
+      ? "Describe what you want to say — e.g. “gently decline”…"
+      : intent === "Establish"
+        ? "Set a scene or world beat — e.g. “a storm rolls in”…"
+        : selected.length === 1
+          ? `Say something to ${selected[0].name}…`
+          : selected.length > 1
+            ? `Say something to ${selected.length} people…`
+            : roster.length > 0
+              ? "Pick someone from “Who’s here”…"
+              : sessionId
+                ? "No one here to talk to…"
+                : "Connecting…";
 
   return (
     <div
@@ -376,43 +431,49 @@ export function Chat() {
             {messages.map((m, i) => (
               <MessageBubble key={i} message={m} />
             ))}
-            {isSending && (
+            {isSending && intent === "Say" && (
               <p className="text-xs italic text-faint">
                 {thinkingNames} {selected.length > 1 ? "are" : "is"} thinking…
               </p>
+            )}
+            {isSending && intent === "Direct" && (
+              <p className="text-xs italic text-faint">Drafting your line…</p>
             )}
           </div>
 
           {/* Floating composer: sits over the bottom of the chat and grows with the text. The padded
               wrapper lets clicks fall through to the transcript; only the bar itself is interactive. */}
           <div className="pointer-events-none absolute inset-x-0 bottom-0 p-4">
-            <div className="pointer-events-auto flex items-end gap-2.5 rounded-xl border border-line bg-white/85 p-2 shadow-[0_6px_20px_rgba(90,64,30,0.18)] backdrop-blur">
-              <label htmlFor="fenwick-input" className="sr-only">
-                {selected.length > 0 ? `Say something to ${thinkingNames}` : "Message"}
-              </label>
-              <textarea
-                ref={inputRef}
-                id="fenwick-input"
-                rows={1}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    send();
-                  }
-                }}
-                disabled={selected.length === 0 || isSending}
-                placeholder={placeholder}
-                className="max-h-40 flex-1 resize-none self-center bg-transparent px-2 py-1.5 text-[15px] text-ink outline-none placeholder:text-faint"
-              />
-              <button
-                onClick={send}
-                disabled={!canSend}
-                className="rounded-lg border border-green-dark bg-green px-5 py-2.5 font-display text-[15px] text-cream hover:bg-green-dark disabled:opacity-40"
-              >
-                Send
-              </button>
+            <div className="pointer-events-auto flex flex-col gap-2 rounded-xl border border-line bg-white/85 p-2 shadow-[0_6px_20px_rgba(90,64,30,0.18)] backdrop-blur">
+              <IntentPicker intent={intent} disabled={isSending} onChange={setIntent} />
+              <div className="flex items-end gap-2.5">
+                <label htmlFor="fenwick-input" className="sr-only">
+                  {selected.length > 0 ? `Say something to ${thinkingNames}` : "Message"}
+                </label>
+                <textarea
+                  ref={inputRef}
+                  id="fenwick-input"
+                  rows={1}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      send();
+                    }
+                  }}
+                  disabled={isSending || (needsTarget && selected.length === 0)}
+                  placeholder={placeholder}
+                  className="max-h-40 flex-1 resize-none self-center bg-transparent px-2 py-1.5 text-[15px] text-ink outline-none placeholder:text-faint"
+                />
+                <button
+                  onClick={send}
+                  disabled={!canSend}
+                  className="rounded-lg border border-green-dark bg-green px-5 py-2.5 font-display text-[15px] text-cream hover:bg-green-dark disabled:opacity-40"
+                >
+                  {sendLabel}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -450,6 +511,47 @@ export function Chat() {
           </div>
         </aside>
       </div>
+    </div>
+  );
+}
+
+// --- SCRUM-8 turn-intent picker ---
+
+const INTENT_OPTIONS: { value: TurnIntent; label: string; hint: string }[] = [
+  { value: "Say", label: "Say", hint: "Speak your exact words" },
+  { value: "Direct", label: "Direct", hint: "Describe what you want to say; the game drafts your line to edit" },
+  { value: "Establish", label: "Establish", hint: "Set a scene or world beat (not spoken to anyone)" },
+];
+
+function IntentPicker({
+  intent,
+  disabled,
+  onChange,
+}: {
+  intent: TurnIntent;
+  disabled: boolean;
+  onChange: (i: TurnIntent) => void;
+}) {
+  return (
+    <div className="flex items-center gap-1" role="group" aria-label="What is this turn?">
+      {INTENT_OPTIONS.map((o) => {
+        const active = o.value === intent;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            onClick={() => onChange(o.value)}
+            disabled={disabled}
+            aria-pressed={active}
+            title={o.hint}
+            className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
+              active ? "bg-clay text-cream" : "text-muted hover:bg-bubble"
+            }`}
+          >
+            {o.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
