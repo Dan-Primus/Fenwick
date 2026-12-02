@@ -22,6 +22,65 @@ export type Presence = {
   currentHappening: string | null;
 };
 
+export type SessionSummary = {
+  sessionId: string;
+  worldDate: string;
+  turnCount: number;
+  participants: string[];
+  preview: string | null;
+  lastActiveAt: string;
+};
+
+/** The owner's past conversations (sessions with at least one exchange), newest-active first. */
+export async function listSessions(): Promise<SessionSummary[]> {
+  const client = createFenwickClient(API_BASE_URL);
+  const { data } = await client.GET("/api/Sessions", {});
+  return (data ?? []).map((s) => ({
+    sessionId: s.sessionId!,
+    worldDate: s.worldDate!,
+    turnCount: Number(s.turnCount ?? 0),
+    participants: s.participants ?? [],
+    preview: s.preview ?? null,
+    lastActiveAt: s.lastActiveAt!,
+  }));
+}
+
+export type ResumedLine =
+  | { kind: "player"; text: string }
+  | { kind: "npc"; name: string; text: string };
+
+export type ResumeChatResult =
+  | { ok: true; sessionId: string; worldDate: string; transcript: ResumedLine[] }
+  | { ok: false; error: string };
+
+/**
+ * Reopens an existing session: its current world date and the full conversation so far. The transcript
+ * is the "what was said" record (not world-date filtered); the NPCs' own recall still follows the
+ * calendar server-side when the conversation continues.
+ */
+export async function resumeChat(sessionId: string): Promise<ResumeChatResult> {
+  const client = createFenwickClient(API_BASE_URL);
+
+  const { data: session, response: sessionRes } = await client.GET("/api/Sessions/{sessionId}", {
+    params: { path: { sessionId } },
+  });
+  if (!session) {
+    return { ok: false, error: `Couldn’t open that conversation (HTTP ${sessionRes.status})` };
+  }
+
+  const { data: transcript } = await client.GET("/api/Sessions/{sessionId}/transcript", {
+    params: { path: { sessionId } },
+  });
+
+  const lines: ResumedLine[] = (transcript?.lines ?? []).map((l) =>
+    l.isPlayer
+      ? { kind: "player", text: l.content }
+      : { kind: "npc", name: l.speaker ?? "NPC", text: l.content },
+  );
+
+  return { ok: true, sessionId: session.sessionId!, worldDate: session.worldDate!, transcript: lines };
+}
+
 /** Starts a session (PG) and picks the first interactive NPC to talk to. */
 export async function startChat(): Promise<StartChatResult> {
   const client = createFenwickClient(API_BASE_URL);
