@@ -110,6 +110,45 @@ export async function sendTurn(
   };
 }
 
+export type RoundReply = { characterId: string; characterName: string; reply: string };
+
+export type RoundResult =
+  | { ok: true; blocked: boolean; blockReason: string | null; replies: RoundReply[] }
+  | { ok: false; error: string };
+
+/**
+ * Sends one player utterance to several present characters as a single round: they reply in order,
+ * each seeing the earlier replies, and the world clock advances once. The minor-safety gate runs
+ * server-side on the input before any model call; a blocked input refuses the whole round.
+ */
+export async function sendRound(
+  sessionId: string,
+  characterIds: string[],
+  input: string,
+): Promise<RoundResult> {
+  const client = createFenwickClient(API_BASE_URL);
+
+  const { data, response } = await client.POST("/api/sessions/{sessionId}/round", {
+    params: { path: { sessionId } },
+    body: { characterIds, input },
+  });
+
+  if (!data) {
+    return { ok: false, error: `Round failed (HTTP ${response.status})` };
+  }
+
+  return {
+    ok: true,
+    blocked: data.blocked ?? false,
+    blockReason: data.blockReason ?? null,
+    replies: (data.replies ?? []).map((r) => ({
+      characterId: r.characterId!,
+      characterName: r.characterName!,
+      reply: r.reply!,
+    })),
+  };
+}
+
 export type PortraitResult =
   | { ok: true; approved: boolean; status: string; dataUrl: string | null }
   | { ok: false; error: string };

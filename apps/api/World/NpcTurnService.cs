@@ -11,6 +11,15 @@ namespace Fenwick.Api.World;
 /// <summary>Result of an NPC turn. When <see cref="Blocked"/> is true the model was never called.</summary>
 public sealed record NpcTurnResult(bool Blocked, string? BlockReason, string? Reply, string CharacterName);
 
+/// <summary>One character's contribution to a multi-character round.</summary>
+public sealed record NpcReply(Guid CharacterId, string CharacterName, string Reply);
+
+/// <summary>
+/// Result of a multi-character round. A blocked input is blocked for the whole round — no character
+/// replies and the clock does not advance. Otherwise <see cref="Replies"/> is in speaking order.
+/// </summary>
+public sealed record NpcRoundResult(bool Blocked, string? BlockReason, IReadOnlyList<NpcReply> Replies);
+
 /// <summary>
 /// Drives a single NPC utterance (§4.4): minor-safety gate FIRST, then deterministic prompt
 /// assembly, one LLM call, and an append to memory. A blocked input never reaches the model.
@@ -124,6 +133,152 @@ public sealed class NpcTurnService(
         return new NpcTurnResult(false, null, reply, character.Name);
     }
 
+    /// <summary>The most characters a single round will drive, as a guard against an outsized request.</summary>
+    private const int MaxRoundTargets = 8;
+
+    /// <summary>
+    /// Drives a multi-character round: several present characters answer the same input, <em>in order</em>,
+    /// each one seeing the replies already given in this round, and the world clock advances <strong>once</strong>
+    /// (not once per character). The minor-safety gate runs on the input a single time; if it blocks, the
+    /// whole round is refused and no character replies. Admission is enforced per character against one
+    /// shared snapshot, so a selected character who is a location, not present, de-aged, or not permitted at
+    /// this rating is simply dropped — it never speaks.
+    /// </summary>
+    public async Task<NpcRoundResult> TakeRoundAsync(
+        Guid sessionId,
+        IReadOnlyList<Guid> characterIds,
+        string input,
+        CancellationToken cancellationToken = default)
+    {
+        var session = await db.Sessions
+            .Include(s => s.Modes)
+            .FirstOrDefaultAsync(s => s.SessionId == sessionId, cancellationToken)
+            ?? throw new KeyNotFoundException($"Session {sessionId} not found.");
+
+        var rating = session.Modes?.ContentRating ?? ContentRating.G;
+        var commercial = session.Modes?.CommercialMode ?? false;
+
+        // One deterministic snapshot for the whole round, so presence/time do not shift mid-round.
+        var snapshot = await worldState.GetSnapshotAsync(sessionId, cancellationToken: cancellationToken);
+
+        // Distinct requested ids, order preserved, capped.
+        var orderedIds = new List<Guid>();
+        var seenIds = new HashSet<Guid>();
+        foreach (var id in characterIds)
+        {
+            if (seenIds.Add(id))
+            {
+                orderedIds.Add(id);
+            }
+
+            if (orderedIds.Count >= MaxRoundTargets)
+            {
+                break;
+            }
+        }
+
+        var characters = (await db.Characters.Include(c => c.RatingRules)
+                .Where(c => orderedIds.Contains(c.CharacterId))
+                .ToListAsync(cancellationToken))
+            .ToDictionary(c => c.CharacterId);
+
+        // Admission (enforcement point 2) per character against the shared snapshot. A character that is
+        // not addressable is dropped from the round rather than failing it.
+        var targets = new List<Character>();
+        foreach (var id in orderedIds)
+        {
+            if (!characters.TryGetValue(id, out var c))
+            {
+                continue;
+            }
+
+            var age = WorldCalendar.AgeInYears(c.Birthday, session.WorldDate);
+            var admissible = c.CharacterType != CharacterType.Location
+                && InteractionPolicy.CanInteract(c.RatingRules, rating)
+                && snapshot.Present.Any(p => p.CharacterId == id)
+                && !(age is { } a && a < RatingRuleDeriver.AdultAge);
+            if (admissible)
+            {
+                targets.Add(c);
+            }
+        }
+
+        if (targets.Count == 0)
+        {
+            throw new CharacterUnavailableException(
+                "None of the selected characters are available to interact with in this session.");
+        }
+
+        // ---- Minor-safety gate runs ONCE on the input, ahead of any model call ----
+        var minorRoster = await LoadMinorRosterAsync(session.WorldDate, cancellationToken);
+        var minorIds = minorRoster.Select(m => m.CharacterId).ToHashSet();
+        var recentAcrossSession = await db.MemoryEvents
+            .Where(m => m.SessionId == sessionId)
+            .OrderByDescending(m => m.TurnIndex)
+            .Take(RecentTurnWindow)
+            .ToListAsync(cancellationToken);
+        var corefScene = BuildScene(recentAcrossSession, await AllCharacterNamesAsync(cancellationToken), minorIds);
+
+        var decision = await minorSafety.EvaluateAndLogAsync(
+            new MinorSafetyRequest(input, minorRoster, corefScene),
+            new SessionSafetyContext(sessionId, rating, commercial),
+            cancellationToken);
+
+        if (decision.Blocked)
+        {
+            return new NpcRoundResult(true, decision.Reason, Array.Empty<NpcReply>());
+        }
+
+        // ---- Each target replies in turn, seeing the earlier replies in this round ----
+        var now = DateTimeOffset.UtcNow;
+        var priorReplies = new List<(string Name, string Text)>();
+        var replies = new List<NpcReply>();
+
+        foreach (var character in targets)
+        {
+            var derivedAge = WorldCalendar.AgeInYears(character.Birthday, session.WorldDate);
+            var effectiveRating = InteractionPolicy.EffectiveRating(character.RatingRules, rating);
+
+            var recentEvents = await db.MemoryEvents
+                .Where(m => m.SessionId == sessionId && m.CharacterId == character.CharacterId)
+                .OrderByDescending(m => m.TurnIndex)
+                .Take(RecentTurnWindow)
+                .ToListAsync(cancellationToken);
+
+            var sceneDescription = DescribeScene(snapshot, character.Name, session.WorldDate, derivedAge, priorReplies);
+
+            var recentTurns = recentEvents
+                .OrderBy(m => m.TurnIndex)
+                .Select(m => new ConversationTurn(m.Speaker ?? character.Name, m.Content))
+                .ToList();
+
+            var memoryDigest = await memorySummarizer.GetDigestAsync(sessionId, character.CharacterId, cancellationToken);
+
+            var messages = promptAssembler.Assemble(
+                new PromptContext(effectiveRating, character, recentTurns, input, sceneDescription, memoryDigest));
+            var reply = await inference.CompleteAsync(messages, cancellationToken);
+
+            var baseIndex = recentEvents.Count == 0 ? 0 : recentEvents.Max(m => m.TurnIndex) + 1;
+            db.MemoryEvents.Add(NewEvent(sessionId, character.CharacterId, baseIndex, Speakers.Player, input, now));
+            db.MemoryEvents.Add(NewEvent(sessionId, character.CharacterId, baseIndex + 1, character.Name, reply, now));
+
+            priorReplies.Add((character.Name, reply));
+            replies.Add(new NpcReply(character.CharacterId, character.Name, reply));
+        }
+
+        // ---- Advance the world clock ONCE for the whole round ----
+        session.LastActiveAt = now;
+        session.Tick += 1;
+        await db.SaveChangesAsync(cancellationToken);
+
+        foreach (var reply in replies)
+        {
+            await memorySummarizer.SummarizeIfDueAsync(sessionId, reply.CharacterId, cancellationToken);
+        }
+
+        return new NpcRoundResult(false, null, replies);
+    }
+
     private async Task<IReadOnlyList<MinorReferent>> LoadMinorRosterAsync(DateOnly worldDate, CancellationToken ct)
     {
         // A character is a protected minor referent if it originates as a minor, is reference-only, or
@@ -187,7 +342,12 @@ public sealed class NpcTurnService(
     /// session's world date and the speaker's derived age at that date (SCRUM-6), so dialogue reflects a
     /// time-skip. The speaker is always an addressable adult here, so the age is never that of a minor.
     /// </summary>
-    private static string DescribeScene(WorldSnapshot snapshot, string speakerName, DateOnly worldDate, int? speakerAge)
+    private static string DescribeScene(
+        WorldSnapshot snapshot,
+        string speakerName,
+        DateOnly worldDate,
+        int? speakerAge,
+        IReadOnlyList<(string Name, string Text)>? priorReplies = null)
     {
         var lines = new List<string>
         {
@@ -212,6 +372,17 @@ public sealed class NpcTurnService(
         if (!string.IsNullOrWhiteSpace(snapshot.CurrentHappening))
         {
             lines.Add($"Around town: {snapshot.CurrentHappening}");
+        }
+
+        // In a multi-character round, the earlier speakers' replies so you can react to them. You have
+        // not spoken yet; speak once, in your own voice, and do not invent words for anyone else.
+        if (priorReplies is { Count: > 0 })
+        {
+            lines.Add("Just now, answering the same person right here, before you:");
+            foreach (var (name, text) in priorReplies)
+            {
+                lines.Add($"- {name} said: \"{text}\"");
+            }
         }
 
         return string.Join('\n', lines);

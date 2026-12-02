@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import {
   startChat,
-  sendTurn,
+  sendRound,
   getPresence,
   getRoster,
   setWorldDate,
@@ -171,24 +171,23 @@ export function Chat() {
     setInput("");
 
     startSending(async () => {
-      // Fan out to each selected character through the same fully-gated turn endpoint, in roster
-      // order, appending each reply as it lands.
-      for (const target of targets) {
-        const result = await sendTurn(sessionId, target.id, text);
-        if (!result.ok) {
-          setMessages((m) => [...m, { kind: "system", text: `⚠ ${target.name}: ${result.error}` }]);
-          continue;
-        }
-        if (result.blocked) {
-          setMessages((m) => [
-            ...m,
-            { kind: "system", text: `🛡 ${target.name}: blocked by the minor-safety gate — ${result.blockReason}` },
-          ]);
-          continue;
-        }
-        setMessages((m) => [...m, { kind: "npc", name: result.characterName, text: result.reply ?? "…" }]);
+      // One round: the selected characters answer in order, each seeing the earlier replies, and the
+      // world clock advances once (the server orchestrates it).
+      const result = await sendRound(sessionId, targets.map((t) => t.id), text);
+      if (!result.ok) {
+        setMessages((m) => [...m, { kind: "system", text: `⚠ ${result.error}` }]);
+      } else if (result.blocked) {
+        setMessages((m) => [
+          ...m,
+          { kind: "system", text: `🛡 Blocked by the minor-safety gate — ${result.blockReason}` },
+        ]);
+      } else {
+        setMessages((m) => [
+          ...m,
+          ...result.replies.map((r) => ({ kind: "npc" as const, name: r.characterName, text: r.reply })),
+        ]);
       }
-      // The world clock advanced — refresh who's here and reconcile the selection.
+      // The world clock advanced once — refresh who's here and reconcile the selection.
       const [p, r] = await Promise.all([getPresence(sessionId), getRoster(sessionId)]);
       setPresence(p);
       reconcileRoster(r);
