@@ -66,6 +66,7 @@ public sealed class SessionCloneService(FenwickDbContext db)
                 SessionId = cloneId,
                 CharacterId = e.CharacterId,
                 TurnIndex = e.TurnIndex,
+                WorldDate = e.WorldDate,
                 Kind = e.Kind,
                 Speaker = e.Speaker,
                 Content = e.Content,

@@ -259,6 +259,39 @@ public class NpcTurnServiceTests
     }
 
     [Fact]
+    public async Task Memory_IsFilteredByWorldDate_RewindHidesAFutureExchange_ForwardRestoresIt()
+    {
+        var (db, sessionId, mabelId) = await SeedAsync();
+
+        // A first exchange at the default world date (the epoch).
+        await Service(db, new SpyInferenceClient { Reply = "Mornin', dearie." })
+            .TakeTurnAsync(sessionId, mabelId, "Good morning Mabel");
+
+        // Rewind 20 years: that exchange is now "future" relative to 2006, so it is not recalled.
+        var session = await db.Sessions.FirstAsync(s => s.SessionId == sessionId);
+        session.WorldDate = WorldCalendar.Epoch.AddYears(-20);
+        await db.SaveChangesAsync();
+
+        var rewound = new SpyInferenceClient();
+        await Service(db, rewound).TakeTurnAsync(sessionId, mabelId, "How old are you?");
+
+        // Only the system block and the current input reach the model — no recalled turns.
+        Assert.Equal(2, rewound.LastMessages!.Count);
+        Assert.DoesNotContain(rewound.LastMessages!, m => m.Content.Contains("Good morning Mabel"));
+        Assert.DoesNotContain(rewound.LastMessages!, m => m.Content.Contains("Mornin', dearie."));
+
+        // Move forward to the epoch again: the earlier exchange returns to memory.
+        session = await db.Sessions.FirstAsync(s => s.SessionId == sessionId);
+        session.WorldDate = WorldCalendar.Epoch;
+        await db.SaveChangesAsync();
+
+        var forward = new SpyInferenceClient();
+        await Service(db, forward).TakeTurnAsync(sessionId, mabelId, "And now?");
+
+        Assert.Contains(forward.LastMessages!, m => m.Content.Contains("Good morning Mabel"));
+    }
+
+    [Fact]
     public async Task InteractionFloor_CapsDialogueBelowTheSessionRating()
     {
         // R session, but Mabel's own floor is PG — her dialogue must be held to PG.

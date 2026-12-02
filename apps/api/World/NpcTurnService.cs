@@ -103,7 +103,12 @@ public sealed class NpcTurnService(
         var sceneDescription = DescribeScene(snapshot, character.Name, session.WorldDate, derivedAge);
 
         // ---- Deterministic prompt assembly + single LLM call ----
+        // Memory is a filtered view over the world date (SCRUM-6): the character recalls only what
+        // happened at or before the current world date. The safety coref scene above stays unfiltered
+        // (it may only ever be stricter). The TurnIndex still comes from the full history, so indices
+        // stay monotonic across time-skips.
         var recentTurns = recentEvents
+            .Where(m => m.WorldDate <= session.WorldDate)
             .OrderBy(m => m.TurnIndex)
             .Select(m => new ConversationTurn(m.Speaker ?? character.Name, m.Content))
             .ToList();
@@ -119,8 +124,8 @@ public sealed class NpcTurnService(
         var baseIndex = recentEvents.Count == 0 ? 0 : recentEvents.Max(m => m.TurnIndex) + 1;
         var now = DateTimeOffset.UtcNow;
 
-        db.MemoryEvents.Add(NewEvent(sessionId, characterId, baseIndex, Speakers.Player, input, now));
-        db.MemoryEvents.Add(NewEvent(sessionId, characterId, baseIndex + 1, character.Name, reply, now));
+        db.MemoryEvents.Add(NewEvent(sessionId, characterId, baseIndex, Speakers.Player, input, session.WorldDate, now));
+        db.MemoryEvents.Add(NewEvent(sessionId, characterId, baseIndex + 1, character.Name, reply, session.WorldDate, now));
         session.LastActiveAt = now;
         session.Tick += 1;
         await db.SaveChangesAsync(cancellationToken);
@@ -247,7 +252,9 @@ public sealed class NpcTurnService(
 
             var sceneDescription = DescribeScene(snapshot, character.Name, session.WorldDate, derivedAge, priorReplies);
 
+            // Filtered view over the world date (SCRUM-6): recall only what happened at or before now.
             var recentTurns = recentEvents
+                .Where(m => m.WorldDate <= session.WorldDate)
                 .OrderBy(m => m.TurnIndex)
                 .Select(m => new ConversationTurn(m.Speaker ?? character.Name, m.Content))
                 .ToList();
@@ -259,8 +266,8 @@ public sealed class NpcTurnService(
             var reply = await inference.CompleteAsync(messages, cancellationToken);
 
             var baseIndex = recentEvents.Count == 0 ? 0 : recentEvents.Max(m => m.TurnIndex) + 1;
-            db.MemoryEvents.Add(NewEvent(sessionId, character.CharacterId, baseIndex, Speakers.Player, input, now));
-            db.MemoryEvents.Add(NewEvent(sessionId, character.CharacterId, baseIndex + 1, character.Name, reply, now));
+            db.MemoryEvents.Add(NewEvent(sessionId, character.CharacterId, baseIndex, Speakers.Player, input, session.WorldDate, now));
+            db.MemoryEvents.Add(NewEvent(sessionId, character.CharacterId, baseIndex + 1, character.Name, reply, session.WorldDate, now));
 
             priorReplies.Add((character.Name, reply));
             replies.Add(new NpcReply(character.CharacterId, character.Name, reply));
@@ -389,13 +396,15 @@ public sealed class NpcTurnService(
     }
 
     private static MemoryEvent NewEvent(
-        Guid sessionId, Guid characterId, int turnIndex, string speaker, string content, DateTimeOffset at) =>
+        Guid sessionId, Guid characterId, int turnIndex, string speaker, string content,
+        DateOnly worldDate, DateTimeOffset at) =>
         new()
         {
             MemoryId = Guid.NewGuid(),
             SessionId = sessionId,
             CharacterId = characterId,
             TurnIndex = turnIndex,
+            WorldDate = worldDate,
             Kind = MemoryKind.Interaction,
             Speaker = speaker,
             Content = content,

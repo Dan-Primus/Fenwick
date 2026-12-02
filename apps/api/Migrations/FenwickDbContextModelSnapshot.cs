@@ -363,6 +363,9 @@ namespace Fenwick.Api.Migrations
                     b.Property<int>("TurnIndex")
                         .HasColumnType("integer");
 
+                    b.Property<DateOnly>("WorldDate")
+                        .HasColumnType("date");
+
                     b.HasKey("MemoryId");
 
                     b.HasIndex("CharacterId");
