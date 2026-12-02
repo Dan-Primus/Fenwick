@@ -819,6 +819,11 @@ export interface components {
             contentRating: components["schemas"]["ContentRating"];
             commercialMode: boolean;
         };
+        /**
+         * @default EveryonePresent
+         * @enum {unknown}
+         */
+        KnowledgeScope: "ThisCharacter" | "EveryonePresent";
         PortraitRequestResponse: {
             ready: boolean;
             /** Format: uuid */
@@ -859,6 +864,7 @@ export interface components {
             characterIds: string[];
             input: string;
             intent?: components["schemas"]["TurnIntent"];
+            scope?: components["schemas"]["KnowledgeScope"];
         };
         RoundResponse: {
             blocked: boolean;
@@ -866,6 +872,7 @@ export interface components {
             intent: components["schemas"]["TurnIntent"];
             replies: components["schemas"]["RoundReply"][];
             draft: null | string;
+            recipients: string[];
         };
         SessionResponse: {
             /** Format: uuid */

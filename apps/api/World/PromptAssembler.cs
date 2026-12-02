@@ -14,7 +14,8 @@ public sealed record PromptContext(
     IReadOnlyList<ConversationTurn> RecentTurns,
     string PlayerInput,
     string? SceneDescription = null,
-    string? MemoryDigest = null);
+    string? MemoryDigest = null,
+    IReadOnlyList<string>? Beliefs = null);
 
 /// <summary>Speaker label used to tag the player's turns in persisted memory.</summary>
 public static class Speakers
@@ -56,6 +57,18 @@ public sealed class PromptAssembler
             system.AppendLine();
             system.AppendLine("Scene (deterministic — treat as true):");
             system.AppendLine(context.SceneDescription);
+        }
+
+        // Beliefs the player has told this character (SCRUM-9). Held beliefs, possibly false — treat them
+        // as things you have heard and believe, not as narration you can attribute to anyone else.
+        if (context.Beliefs is { Count: > 0 })
+        {
+            system.AppendLine();
+            system.AppendLine("What you have been told and now believe:");
+            foreach (var belief in context.Beliefs)
+            {
+                system.AppendLine($"- {belief}");
+            }
         }
 
         system.AppendLine();

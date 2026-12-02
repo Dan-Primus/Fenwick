@@ -15,6 +15,7 @@ import {
   type NpcInfo,
   type Presence,
   type SessionSummary,
+  type KnowledgeScope,
 } from "./actions";
 
 /** SCRUM-8 turn intents: say verbatim, direct (let the model draft your line), or establish a beat. */
@@ -37,6 +38,7 @@ export function Chat() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [intent, setIntent] = useState<TurnIntent>("Say");
+  const [scope, setScope] = useState<KnowledgeScope>("EveryonePresent");
   const [presence, setPresence] = useState<Presence | null>(null);
   // The present, addressable roster and which of them the next message goes to (multi-select).
   const [roster, setRoster] = useState<NpcInfo[]>([]);
@@ -251,20 +253,23 @@ export function Chat() {
     }
 
     if (intent === "Establish") {
-      // A world/story beat: recognized and gated, but not spoken to anyone (full handling is a later story).
+      // A world/story beat recorded as a belief for the chosen scope — the addressed character(s), or
+      // everyone present. It is gated but not spoken; the recipients then carry it in their replies.
+      if (scope === "ThisCharacter" && selected.length === 0) return;
       const beat = text;
       setInput("");
       startSending(async () => {
-        const result = await establishBeat(sessionId, beat);
+        const result = await establishBeat(sessionId, beat, scope, selected.map((t) => t.id));
         if (!result.ok) {
           setMessages((m) => [...m, { kind: "system", text: `⚠ ${result.error}` }]);
         } else if (result.blocked) {
           setMessages((m) => [...m, { kind: "system", text: blockNote(result.blockReason) }]);
         } else {
-          setMessages((m) => [
-            ...m,
-            { kind: "system", text: `📝 Noted as a story beat: “${beat}”. (Not acted on yet.)` },
-          ]);
+          const who =
+            result.recipients.length === 0
+              ? "No one here to note it"
+              : `${result.recipients.join(", ")} now ${result.recipients.length === 1 ? "knows" : "know"}`;
+          setMessages((m) => [...m, { kind: "system", text: `📝 Established “${beat}” — ${who}.` }]);
         }
       });
       return;
@@ -332,7 +337,7 @@ export function Chat() {
         ? selected[0].name
         : `${selected[0].name} +${selected.length - 1}`;
   const thinkingNames = selected.map((c) => c.name).join(", ");
-  const needsTarget = intent === "Say";
+  const needsTarget = intent === "Say" || (intent === "Establish" && scope === "ThisCharacter");
   const canSend = !isSending && input.trim().length > 0 && (!needsTarget || selected.length > 0);
   const sendLabel = intent === "Direct" ? "Draft" : intent === "Establish" ? "Establish" : "Send";
   const placeholder =
@@ -445,7 +450,12 @@ export function Chat() {
               wrapper lets clicks fall through to the transcript; only the bar itself is interactive. */}
           <div className="pointer-events-none absolute inset-x-0 bottom-0 p-4">
             <div className="pointer-events-auto flex flex-col gap-2 rounded-xl border border-line bg-white/85 p-2 shadow-[0_6px_20px_rgba(90,64,30,0.18)] backdrop-blur">
-              <IntentPicker intent={intent} disabled={isSending} onChange={setIntent} />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <IntentPicker intent={intent} disabled={isSending} onChange={setIntent} />
+                {intent === "Establish" && (
+                  <ScopePicker scope={scope} disabled={isSending} onChange={setScope} />
+                )}
+              </div>
               <div className="flex items-end gap-2.5">
                 <label htmlFor="fenwick-input" className="sr-only">
                   {selected.length > 0 ? `Say something to ${thinkingNames}` : "Message"}
@@ -546,6 +556,47 @@ function IntentPicker({
             title={o.hint}
             className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
               active ? "bg-clay text-cream" : "text-muted hover:bg-bubble"
+            }`}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// --- SCRUM-9 knowledge-scope picker (Establish only) ---
+
+const SCOPE_OPTIONS: { value: KnowledgeScope; label: string; hint: string }[] = [
+  { value: "EveryonePresent", label: "Everyone here", hint: "Everyone present learns this beat" },
+  { value: "ThisCharacter", label: "Just them", hint: "Only the selected character learns this beat" },
+];
+
+function ScopePicker({
+  scope,
+  disabled,
+  onChange,
+}: {
+  scope: KnowledgeScope;
+  disabled: boolean;
+  onChange: (s: KnowledgeScope) => void;
+}) {
+  return (
+    <div className="flex items-center gap-1 border-l border-line pl-3" role="group" aria-label="Who learns it?">
+      <span className="text-[11px] text-faint">learns:</span>
+      {SCOPE_OPTIONS.map((o) => {
+        const active = o.value === scope;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            onClick={() => onChange(o.value)}
+            disabled={disabled}
+            aria-pressed={active}
+            title={o.hint}
+            className={`rounded-md px-2 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
+              active ? "bg-gold/30 text-ink" : "text-muted hover:bg-bubble"
             }`}
           >
             {o.label}

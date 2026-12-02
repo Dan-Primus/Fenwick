@@ -238,25 +238,37 @@ export async function draftLine(
   };
 }
 
+export type KnowledgeScope = "ThisCharacter" | "EveryonePresent";
+
 export type EstablishResult =
-  | { ok: true; blocked: boolean; blockReason: string | null }
+  | { ok: true; blocked: boolean; blockReason: string | null; recipients: string[] }
   | { ok: false; error: string };
 
 /**
- * SCRUM-8 "Establish": a world/story beat, not dialogue. For now it is only recognized (and gated) —
- * it is not spoken to anyone and nothing is written; recording it into shared world knowledge is a
- * later story. The minor-safety gate still runs server-side first.
+ * SCRUM-8/9 "Establish": a world/story beat, not dialogue. It is recorded as a held belief for a chosen
+ * scope — only the addressed character(s), or everyone present — and surfaces in those characters' later
+ * replies. The minor-safety gate runs server-side first; the beat is never spoken and advances no clock.
  */
-export async function establishBeat(sessionId: string, input: string): Promise<EstablishResult> {
+export async function establishBeat(
+  sessionId: string,
+  input: string,
+  scope: KnowledgeScope,
+  characterIds: string[],
+): Promise<EstablishResult> {
   const client = createFenwickClient(API_BASE_URL);
   const { data, response } = await client.POST("/api/sessions/{sessionId}/round", {
     params: { path: { sessionId } },
-    body: { characterIds: [], input, intent: "Establish" },
+    body: { characterIds, input, intent: "Establish", scope },
   });
   if (!data) {
     return { ok: false, error: `Establish failed (HTTP ${response.status})` };
   }
-  return { ok: true, blocked: data.blocked ?? false, blockReason: data.blockReason ?? null };
+  return {
+    ok: true,
+    blocked: data.blocked ?? false,
+    blockReason: data.blockReason ?? null,
+    recipients: data.recipients ?? [],
+  };
 }
 
 export type PortraitResult =

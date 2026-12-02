@@ -38,8 +38,11 @@ public sealed class MemorySummarizer(FenwickDbContext db, IInferenceClient infer
     /// </summary>
     public async Task SummarizeIfDueAsync(Guid sessionId, Guid characterId, CancellationToken ct = default)
     {
+        // Only conversation turns are summarized here. Told beliefs (Kind == Fact, SCRUM-9) are injected
+        // into the prompt on their own channel, so they never enter the digest or shift its window.
         var maxTurnIndex = await db.MemoryEvents
-            .Where(m => m.SessionId == sessionId && m.CharacterId == characterId)
+            .Where(m => m.SessionId == sessionId && m.CharacterId == characterId
+                        && m.Kind == MemoryKind.Interaction)
             .Select(m => (int?)m.TurnIndex)
             .MaxAsync(ct) ?? -1;
         if (maxTurnIndex < 0)
@@ -62,6 +65,7 @@ public sealed class MemorySummarizer(FenwickDbContext db, IInferenceClient infer
 
         var pending = await db.MemoryEvents
             .Where(m => m.SessionId == sessionId && m.CharacterId == characterId
+                        && m.Kind == MemoryKind.Interaction
                         && m.TurnIndex > watermark && m.TurnIndex <= windowFloorIndex)
             .OrderBy(m => m.TurnIndex)
             .ToListAsync(ct);

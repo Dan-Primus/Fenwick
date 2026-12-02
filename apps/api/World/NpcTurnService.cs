@@ -29,11 +29,11 @@ public sealed record NpcRoundResult(bool Blocked, string? BlockReason, IReadOnly
 public sealed record PlayerDraftResult(bool Blocked, string? BlockReason, string? Draft);
 
 /// <summary>
-/// Result of recognizing a <see cref="TurnIntent.Establish"/> beat. For SCRUM-8 the beat is only gated
-/// and acknowledged — it is not spoken to anyone and nothing is written; recording it into shared world
-/// knowledge is a later story.
+/// Result of an <see cref="TurnIntent.Establish"/> beat. When not blocked, <see cref="Recipients"/> names
+/// the characters who learned the belief (empty if no one addressable was present to receive it).
 /// </summary>
-public sealed record EstablishResult(bool Blocked, string? BlockReason, bool Acknowledged);
+public sealed record EstablishResult(
+    bool Blocked, string? BlockReason, bool Acknowledged, IReadOnlyList<string> Recipients);
 
 /// <summary>
 /// Drives a single NPC utterance (§4.4): minor-safety gate FIRST, then deterministic prompt
@@ -123,16 +123,17 @@ public sealed class NpcTurnService(
         // (it may only ever be stricter). The TurnIndex still comes from the full history, so indices
         // stay monotonic across time-skips.
         var recentTurns = recentEvents
-            .Where(m => m.WorldDate <= session.WorldDate)
+            .Where(m => m.Kind == MemoryKind.Interaction && m.WorldDate <= session.WorldDate)
             .OrderBy(m => m.TurnIndex)
             .Select(m => new ConversationTurn(m.Speaker ?? character.Name, m.Content))
             .ToList();
 
         // Memory that has aged out of the verbatim window lives in the rolling digest.
         var memoryDigest = await memorySummarizer.GetDigestAsync(sessionId, characterId, cancellationToken);
+        var beliefs = await LoadBeliefsAsync(sessionId, characterId, session.WorldDate, cancellationToken);
 
         var messages = promptAssembler.Assemble(
-            new PromptContext(effectiveRating, character, recentTurns, input, sceneDescription, memoryDigest));
+            new PromptContext(effectiveRating, character, recentTurns, input, sceneDescription, memoryDigest, beliefs));
         var reply = await inference.CompleteAsync(messages, cancellationToken);
 
         // ---- Append to memory (append-only) and advance the world clock ----
@@ -275,9 +276,10 @@ public sealed class NpcTurnService(
                 .ToList();
 
             var memoryDigest = await memorySummarizer.GetDigestAsync(sessionId, character.CharacterId, cancellationToken);
+            var beliefs = await LoadBeliefsAsync(sessionId, character.CharacterId, session.WorldDate, cancellationToken);
 
             var messages = promptAssembler.Assemble(
-                new PromptContext(effectiveRating, character, recentTurns, input, sceneDescription, memoryDigest));
+                new PromptContext(effectiveRating, character, recentTurns, input, sceneDescription, memoryDigest, beliefs));
             var reply = await inference.CompleteAsync(messages, cancellationToken);
 
             var baseIndex = recentEvents.Count == 0 ? 0 : recentEvents.Max(m => m.TurnIndex) + 1;
@@ -344,13 +346,17 @@ public sealed class NpcTurnService(
     }
 
     /// <summary>
-    /// <see cref="TurnIntent.Establish"/>: a world/story beat, not dialogue. For SCRUM-8 it is only gated and
-    /// recognized — the beat is not spoken to anyone and nothing is written. Recording it into shared world
-    /// knowledge (and deciding who perceives it) is SCRUM-9/10. The gate still runs first, like every intent.
+    /// <see cref="TurnIntent.Establish"/> (SCRUM-9): a world/story beat is recorded as a held belief
+    /// (<see cref="MemoryKind.Fact"/>) for a chosen <see cref="KnowledgeScope"/> — only the addressed
+    /// character(s), or every character present in the deterministic scene. Memory is partitioned per
+    /// character, so the belief is never omniscient; absent characters never receive it. The minor-safety
+    /// gate runs on the input FIRST, before any write. The beat is not spoken and the clock does not advance.
     /// </summary>
-    public async Task<EstablishResult> RecognizeEstablishAsync(
+    public async Task<EstablishResult> EstablishAsync(
         Guid sessionId,
         string input,
+        KnowledgeScope scope,
+        IReadOnlyList<Guid> addressedCharacterIds,
         CancellationToken cancellationToken = default)
     {
         var session = await db.Sessions
@@ -358,13 +364,77 @@ public sealed class NpcTurnService(
             .FirstOrDefaultAsync(s => s.SessionId == sessionId, cancellationToken)
             ?? throw new KeyNotFoundException($"Session {sessionId} not found.");
 
+        // Gate FIRST — before any write, exactly like every other intent (no bypass).
         var (blocked, reason) = await GateAsync(session, input, cancellationToken);
         if (blocked)
         {
-            return new EstablishResult(true, reason, false);
+            return new EstablishResult(true, reason, false, Array.Empty<string>());
         }
 
-        return new EstablishResult(false, null, Acknowledged: true);
+        // Recipients are resolved from the deterministic snapshot's addressable, present set — a told
+        // belief only ever reaches characters who could actually perceive it.
+        var snapshot = await worldState.GetSnapshotAsync(sessionId, cancellationToken: cancellationToken);
+        var present = snapshot.Present.ToDictionary(p => p.CharacterId, p => p.Name);
+
+        IReadOnlyList<Guid> recipientIds = scope switch
+        {
+            KnowledgeScope.ThisCharacter => addressedCharacterIds.Where(present.ContainsKey).Distinct().ToList(),
+            _ => present.Keys.ToList(),
+        };
+
+        var now = DateTimeOffset.UtcNow;
+        var recipientNames = new List<string>();
+        foreach (var characterId in recipientIds)
+        {
+            var nextIndex = await NextIndexAsync(sessionId, characterId, cancellationToken);
+            db.MemoryEvents.Add(new MemoryEvent
+            {
+                MemoryId = Guid.NewGuid(),
+                SessionId = sessionId,
+                CharacterId = characterId,
+                TurnIndex = nextIndex,
+                WorldDate = session.WorldDate,
+                Kind = MemoryKind.Fact,
+                Speaker = null,
+                Content = input,
+                CreatedAt = now
+            });
+            recipientNames.Add(present[characterId]);
+        }
+
+        if (recipientNames.Count > 0)
+        {
+            session.LastActiveAt = now;
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return new EstablishResult(false, null, Acknowledged: true, recipientNames);
+    }
+
+    /// <summary>The next per-character memory index, across all event kinds, so a told fact and a spoken
+    /// turn never share an index and ordering stays monotonic.</summary>
+    private async Task<int> NextIndexAsync(Guid sessionId, Guid characterId, CancellationToken ct)
+    {
+        var max = await db.MemoryEvents
+            .Where(m => m.SessionId == sessionId && m.CharacterId == characterId)
+            .Select(m => (int?)m.TurnIndex)
+            .MaxAsync(ct);
+        return (max ?? -1) + 1;
+    }
+
+    /// <summary>
+    /// The beliefs (SCRUM-9 Establish facts) a character holds at or before the session's world date, oldest
+    /// first. Filtered by world date like dialogue recall, so winding the clock back hides later-told beliefs.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> LoadBeliefsAsync(
+        Guid sessionId, Guid characterId, DateOnly worldDate, CancellationToken ct)
+    {
+        return await db.MemoryEvents
+            .Where(m => m.SessionId == sessionId && m.CharacterId == characterId
+                        && m.Kind == MemoryKind.Fact && m.WorldDate <= worldDate)
+            .OrderBy(m => m.TurnIndex)
+            .Select(m => m.Content)
+            .ToListAsync(ct);
     }
 
     /// <summary>
