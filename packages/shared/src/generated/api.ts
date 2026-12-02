@@ -858,11 +858,14 @@ export interface components {
         RoundRequest: {
             characterIds: string[];
             input: string;
+            intent?: components["schemas"]["TurnIntent"];
         };
         RoundResponse: {
             blocked: boolean;
             blockReason: null | string;
+            intent: components["schemas"]["TurnIntent"];
             replies: components["schemas"]["RoundReply"][];
+            draft: null | string;
         };
         SessionResponse: {
             /** Format: uuid */
@@ -913,6 +916,8 @@ export interface components {
             sessionId: string;
             lines: components["schemas"]["TranscriptLine"][];
         };
+        /** @enum {unknown} */
+        TurnIntent: "Say" | "Direct" | "Establish";
         TurnRequest: {
             input: string;
         };
