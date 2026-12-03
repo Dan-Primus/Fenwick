@@ -264,12 +264,18 @@ export function Chat() {
           setMessages((m) => [...m, { kind: "system", text: `⚠ ${result.error}` }]);
         } else if (result.blocked) {
           setMessages((m) => [...m, { kind: "system", text: blockNote(result.blockReason) }]);
+        } else if (scope === "Objective") {
+          const who =
+            result.recipients.length === 0
+              ? "no one is here to see it yet"
+              : `${result.recipients.join(", ")} can see it`;
+          setMessages((m) => [...m, { kind: "system", text: `🌍 Now true here: “${beat}” — ${who}.` }]);
         } else {
           const who =
             result.recipients.length === 0
-              ? "No one here to note it"
+              ? "No one here to tell"
               : `${result.recipients.join(", ")} now ${result.recipients.length === 1 ? "knows" : "know"}`;
-          setMessages((m) => [...m, { kind: "system", text: `📝 Established “${beat}” — ${who}.` }]);
+          setMessages((m) => [...m, { kind: "system", text: `📝 Told “${beat}” — ${who}.` }]);
         }
       });
       return;
@@ -569,8 +575,9 @@ function IntentPicker({
 // --- SCRUM-9 knowledge-scope picker (Establish only) ---
 
 const SCOPE_OPTIONS: { value: KnowledgeScope; label: string; hint: string }[] = [
-  { value: "EveryonePresent", label: "Everyone here", hint: "Everyone present learns this beat" },
-  { value: "ThisCharacter", label: "Just them", hint: "Only the selected character learns this beat" },
+  { value: "EveryonePresent", label: "Everyone here", hint: "Everyone present is told this beat" },
+  { value: "ThisCharacter", label: "Just them", hint: "Only the selected character is told this beat" },
+  { value: "Objective", label: "It's just true", hint: "Objective world fact — anyone present can see it, no one is told" },
 ];
 
 function ScopePicker({

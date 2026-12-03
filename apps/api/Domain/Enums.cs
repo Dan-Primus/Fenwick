@@ -73,7 +73,11 @@ public enum KnowledgeScope
     ThisCharacter,
 
     /// <summary>Every character physically present in the deterministic scene learns the beat (perception).</summary>
-    EveryonePresent
+    EveryonePresent,
+
+    /// <summary>Not a told belief at all (SCRUM-10): the beat is objective world state at the location,
+    /// perceived as self-evidently true by anyone present — no per-character copy, no hearsay framing.</summary>
+    Objective
 }
 
 /// <summary>Whether an image asset was model-generated or user-uploaded (untrusted until scored).</summary>

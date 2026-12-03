@@ -630,6 +630,35 @@ namespace Fenwick.Api.Migrations
                     b.ToTable("Towns");
                 });
 
+            modelBuilder.Entity("Fenwick.Api.Domain.WorldFact", b =>
+                {
+                    b.Property<Guid>("WorldFactId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("WorldDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("WorldFactId");
+
+                    b.HasIndex("SessionId", "LocationId");
+
+                    b.ToTable("WorldFacts");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
                 {
                     b.Property<string>("Id")
@@ -904,6 +933,17 @@ namespace Fenwick.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("NeighborTown");
+                });
+
+            modelBuilder.Entity("Fenwick.Api.Domain.WorldFact", b =>
+                {
+                    b.HasOne("Fenwick.Api.Domain.Session", "Session")
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Session");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>

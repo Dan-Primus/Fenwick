@@ -349,8 +349,11 @@ public sealed class NpcTurnService(
     /// <see cref="TurnIntent.Establish"/> (SCRUM-9): a world/story beat is recorded as a held belief
     /// (<see cref="MemoryKind.Fact"/>) for a chosen <see cref="KnowledgeScope"/> — only the addressed
     /// character(s), or every character present in the deterministic scene. Memory is partitioned per
-    /// character, so the belief is never omniscient; absent characters never receive it. The minor-safety
-    /// gate runs on the input FIRST, before any write. The beat is not spoken and the clock does not advance.
+    /// character, so the belief is never omniscient; absent characters never receive it. With
+    /// <see cref="KnowledgeScope.Objective"/> (SCRUM-10) the beat is instead stored as objective world state
+    /// at the current location — self-evident, perceived by presence, with no per-character copy. The
+    /// minor-safety gate runs on the input FIRST, before any write. The beat is not spoken and the clock does
+    /// not advance.
     /// </summary>
     public async Task<EstablishResult> EstablishAsync(
         Guid sessionId,
@@ -375,14 +378,33 @@ public sealed class NpcTurnService(
         // belief only ever reaches characters who could actually perceive it.
         var snapshot = await worldState.GetSnapshotAsync(sessionId, cancellationToken: cancellationToken);
         var present = snapshot.Present.ToDictionary(p => p.CharacterId, p => p.Name);
+        var now = DateTimeOffset.UtcNow;
 
+        // SCRUM-10: an objective fact is not a told belief — store it as world state at this location,
+        // perceived as self-evidently true by anyone present (late arrivals included). No per-character copy.
+        if (scope == KnowledgeScope.Objective)
+        {
+            db.WorldFacts.Add(new WorldFact
+            {
+                WorldFactId = Guid.NewGuid(),
+                SessionId = sessionId,
+                LocationId = snapshot.LocationId,
+                WorldDate = session.WorldDate,
+                Content = input,
+                CreatedAt = now
+            });
+            session.LastActiveAt = now;
+            await db.SaveChangesAsync(cancellationToken);
+            return new EstablishResult(false, null, Acknowledged: true, snapshot.Present.Select(p => p.Name).ToList());
+        }
+
+        // Told belief (SCRUM-9): reaches only the chosen characters who are present to hear it.
         IReadOnlyList<Guid> recipientIds = scope switch
         {
             KnowledgeScope.ThisCharacter => addressedCharacterIds.Where(present.ContainsKey).Distinct().ToList(),
             _ => present.Keys.ToList(),
         };
 
-        var now = DateTimeOffset.UtcNow;
         var recipientNames = new List<string>();
         foreach (var characterId in recipientIds)
         {
@@ -587,6 +609,17 @@ public sealed class NpcTurnService(
         if (!string.IsNullOrWhiteSpace(snapshot.CurrentHappening))
         {
             lines.Add($"Around town: {snapshot.CurrentHappening}");
+        }
+
+        // Objective world facts true here (SCRUM-10): self-evident, perceived by being present — state them
+        // as plainly true, not as something anyone told you.
+        if (snapshot.ObjectiveFacts is { Count: > 0 })
+        {
+            lines.Add("Plainly true here right now (you can see it for yourself):");
+            foreach (var fact in snapshot.ObjectiveFacts)
+            {
+                lines.Add($"- {fact}");
+            }
         }
 
         // In a multi-character round, the earlier speakers' replies so you can react to them. You have
