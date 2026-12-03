@@ -55,6 +55,9 @@ public sealed class WorldStateService(
     IEventTableProvider events,
     IOptions<WorldClockOptions> clockOptions)
 {
+    /// <summary>The configured world-clock settings (resolution, content-aware advance).</summary>
+    public WorldClockOptions Clock => clockOptions.Value;
+
     public async Task<WorldSnapshot> GetSnapshotAsync(
         Guid sessionId,
         Guid? locationId = null,

@@ -171,8 +171,17 @@ export async function sendTurn(
 
 export type RoundReply = { characterId: string; characterName: string; reply: string };
 
+/** How the world clock moved for a round (SCRUM-13): held for small talk, ticked, or jumped on a time cue. */
+export type RoundClock = {
+  kind: "Hold" | "Tick" | "Jump";
+  timeOfDay: string;
+  worldDate: string;
+  cue: string | null;
+  note: string | null;
+};
+
 export type RoundResult =
-  | { ok: true; blocked: boolean; blockReason: string | null; replies: RoundReply[] }
+  | { ok: true; blocked: boolean; blockReason: string | null; replies: RoundReply[]; clock: RoundClock | null }
   | { ok: false; error: string };
 
 /**
@@ -205,6 +214,15 @@ export async function sendRound(
       characterName: r.characterName!,
       reply: r.reply!,
     })),
+    clock: data.clock
+      ? {
+          kind: data.clock.kind,
+          timeOfDay: data.clock.timeOfDay,
+          worldDate: data.clock.worldDate,
+          cue: data.clock.cue ?? null,
+          note: data.clock.note ?? null,
+        }
+      : null,
   };
 }
 

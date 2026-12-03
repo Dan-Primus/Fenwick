@@ -72,9 +72,10 @@ public class RoundController(
                     var result = await turnService.TakeRoundAsync(
                         sessionId, request.CharacterIds, request.Input, cancellationToken);
 
-                    // The clock advanced once for this round, so word travels one step (SCRUM-11). The round
-                    // is already committed; a gossip failure must never fail the player's turn.
-                    if (!result.Blocked)
+                    // If the clock moved this round, word travels one step (SCRUM-11). Idle chatter holds the
+                    // clock (SCRUM-13), so nothing spreads. The round is already committed; a gossip failure
+                    // must never fail the player's turn.
+                    if (!result.Blocked && result.Clock is { Kind: not ClockAdvanceKind.Hold })
                     {
                         await RunGossipTickAsync(sessionId, cancellationToken);
                     }
@@ -85,7 +86,8 @@ public class RoundController(
                         TurnIntent.Say,
                         result.Replies.Select(r => new RoundReply(r.CharacterId, r.CharacterName, r.Reply)).ToList(),
                         null,
-                        []);
+                        [],
+                        result.Clock);
                 }
             }
         }
@@ -125,6 +127,7 @@ public record RoundRequest(
 /// <summary>
 /// A turn result. <see cref="Replies"/> is populated for Say; <see cref="Draft"/> for Direct; for Establish
 /// <see cref="Recipients"/> names the characters who learned the beat. <see cref="Intent"/> echoes what ran.
+/// <see cref="Clock"/> (Say only) says how the world clock moved: held, ticked, or jumped on a time cue (SCRUM-13).
 /// </summary>
 public record RoundResponse(
     bool Blocked,
@@ -132,6 +135,7 @@ public record RoundResponse(
     TurnIntent Intent,
     IReadOnlyList<RoundReply> Replies,
     string? Draft,
-    IReadOnlyList<string> Recipients);
+    IReadOnlyList<string> Recipients,
+    ClockChange? Clock = null);
 
 public record RoundReply(Guid CharacterId, string CharacterName, string Reply);

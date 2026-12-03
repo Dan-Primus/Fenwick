@@ -106,7 +106,7 @@ public class NpcRoundTests
         var (db, sessionId, mabelId, waltId, _) = await SeedAsync();
 
         var result = await Service(db, new RecordingInferenceClient())
-            .TakeRoundAsync(sessionId, [mabelId, waltId], "Good morning, everyone.");
+            .TakeRoundAsync(sessionId, [mabelId, waltId], "Has either of you seen the harbourmaster?");
 
         Assert.False(result.Blocked);
         Assert.Equal(new[] { "Mabel", "Walt" }, result.Replies.Select(r => r.CharacterName).ToArray());

@@ -19,7 +19,15 @@ public sealed record NpcReply(Guid CharacterId, string CharacterName, string Rep
 /// Result of a multi-character round. A blocked input is blocked for the whole round — no character
 /// replies and the clock does not advance. Otherwise <see cref="Replies"/> is in speaking order.
 /// </summary>
-public sealed record NpcRoundResult(bool Blocked, string? BlockReason, IReadOnlyList<NpcReply> Replies);
+public sealed record NpcRoundResult(
+    bool Blocked, string? BlockReason, IReadOnlyList<NpcReply> Replies, ClockChange? Clock = null);
+
+/// <summary>
+/// How a turn moved the world clock (SCRUM-13), for surfacing to the player. <see cref="Cue"/> is the phrase
+/// that caused a jump; <see cref="Note"/> explains a jump that was refused at a safety boundary.
+/// </summary>
+public sealed record ClockChange(
+    ClockAdvanceKind Kind, Presence.TimeOfDay TimeOfDay, DateOnly WorldDate, string? Cue, string? Note = null);
 
 /// <summary>
 /// Result of a <see cref="TurnIntent.Direct"/> draft: the player-character's suggested line. Nothing is
@@ -145,7 +153,7 @@ public sealed class NpcTurnService(
         db.MemoryEvents.Add(NewEvent(sessionId, characterId, baseIndex, Speakers.Player, input, session.WorldDate, now));
         db.MemoryEvents.Add(NewEvent(sessionId, characterId, baseIndex + 1, character.Name, reply, session.WorldDate, now));
         session.LastActiveAt = now;
-        session.Tick += 1;
+        await AdvanceClockAsync(session, input, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
         // Fold any exchanges that have now aged out of the verbatim window into the rolling digest.
@@ -292,9 +300,9 @@ public sealed class NpcTurnService(
             replies.Add(new NpcReply(character.CharacterId, character.Name, reply));
         }
 
-        // ---- Advance the world clock ONCE for the whole round ----
+        // ---- Advance the world clock ONCE for the whole round, by what the player said (SCRUM-13) ----
         session.LastActiveAt = now;
-        session.Tick += 1;
+        var clock = await AdvanceClockAsync(session, input, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
         foreach (var reply in replies)
@@ -302,7 +310,50 @@ public sealed class NpcTurnService(
             await memorySummarizer.SummarizeIfDueAsync(sessionId, reply.CharacterId, cancellationToken);
         }
 
-        return new NpcRoundResult(false, null, replies);
+        return new NpcRoundResult(false, null, replies, clock);
+    }
+
+    /// <summary>
+    /// Moves the session clock for a committed turn (SCRUM-13). With content-aware advance on, the player's
+    /// words decide: idle chatter holds, an ordinary line ticks once, a time cue jumps to that time-of-day and,
+    /// across midnight, rolls the world date. A date roll is refused if it would carry anyone across the
+    /// under-18 / 18+ line (SCRUM-6: that is a deliberate calendar gesture, never a side effect) — the turn
+    /// then ticks once instead. Called before the save; does not save.
+    /// </summary>
+    private async Task<ClockChange> AdvanceClockAsync(Session session, string input, CancellationToken ct)
+    {
+        var options = worldState.Clock;
+        var decision = options.ContentAware
+            ? WorldClockPolicy.Decide(input, session.Tick, options.TicksPerPeriod)
+            : new ClockDecision(ClockAdvanceKind.Tick, session.Tick + 1, 0, null);
+
+        string? note = null;
+        if (decision is { Kind: ClockAdvanceKind.Jump, DaysAdvanced: > 0 })
+        {
+            var newDate = session.WorldDate.AddDays(decision.DaysAdvanced);
+            var birthdays = await db.Characters
+                .Where(c => c.CharacterType != CharacterType.Location && c.Birthday != null)
+                .Select(c => c.Birthday)
+                .ToListAsync(ct);
+
+            if (WorldClockPolicy.CrossesAdulthood(birthdays, session.WorldDate, newDate))
+            {
+                note = "Skipping ahead would carry someone across their 18th birthday — use the calendar for that.";
+                decision = new ClockDecision(ClockAdvanceKind.Tick, session.Tick + 1, 0, decision.Cue);
+            }
+            else
+            {
+                session.WorldDate = newDate;
+            }
+        }
+
+        session.Tick = decision.NewTick;
+        return new ClockChange(
+            decision.Kind,
+            Presence.TimeOfDayClock.FromTick(session.Tick, options.TicksPerPeriod),
+            session.WorldDate,
+            decision.Cue,
+            note);
     }
 
     /// <summary>

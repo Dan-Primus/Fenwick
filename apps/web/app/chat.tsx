@@ -297,8 +297,20 @@ export function Chat() {
           ...m,
           ...result.replies.map((r) => ({ kind: "npc" as const, name: r.characterName, text: r.reply })),
         ]);
+        // SCRUM-13: a time cue jumped the clock (maybe into a new day) — say so, and follow the date.
+        const clock = result.clock;
+        if (clock?.kind === "Jump") {
+          const dayNote = clock.worldDate !== worldDate ? `, ${formatWorldDate(clock.worldDate)}` : "";
+          setMessages((m) => [
+            ...m,
+            { kind: "system", text: `🕰️ Time passes (“${clock.cue}”) — it's now ${clock.timeOfDay.toLowerCase()}${dayNote}.` },
+          ]);
+        } else if (clock?.note) {
+          setMessages((m) => [...m, { kind: "system", text: `🕰️ ${clock.note}` }]);
+        }
+        if (clock) setWorldDateState(clock.worldDate);
       }
-      // The world clock advanced once — refresh who's here and reconcile the selection.
+      // The world clock may have moved — refresh who's here and reconcile the selection.
       const [p, r] = await Promise.all([getPresence(sessionId), getRoster(sessionId)]);
       setPresence(p);
       reconcileRoster(r);
