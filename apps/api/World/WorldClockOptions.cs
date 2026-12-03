@@ -14,4 +14,10 @@ public sealed class WorldClockOptions
 
     /// <summary>Ticks (player turns) within one time-of-day period. Four periods make a day.</summary>
     public int TicksPerPeriod { get; set; } = TimeOfDayClock.DefaultTicksPerPeriod;
+
+    /// <summary>
+    /// SCRUM-13: when on, the player's words decide how the clock moves — idle chatter holds it, time cues
+    /// ("tonight", "the next morning") jump it. When off, every turn advances exactly one tick (SCRUM-12).
+    /// </summary>
+    public bool ContentAware { get; set; } = true;
 }

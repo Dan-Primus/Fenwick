@@ -806,6 +806,16 @@ export interface components {
         };
         /** @enum {unknown} */
         CharacterType: "Primary" | "Npc" | "Location";
+        /** @enum {unknown} */
+        ClockAdvanceKind: "Hold" | "Tick" | "Jump";
+        ClockChange: {
+            kind: components["schemas"]["ClockAdvanceKind"];
+            timeOfDay: components["schemas"]["TimeOfDay"];
+            /** Format: date */
+            worldDate: string;
+            cue: null | string;
+            note?: null | string;
+        };
         CloneSessionRequest: {
             contentRating: null | components["schemas"]["ContentRating"];
             commercialMode: null | boolean;
@@ -873,6 +883,7 @@ export interface components {
             replies: components["schemas"]["RoundReply"][];
             draft: null | string;
             recipients: string[];
+            clock?: null | components["schemas"]["ClockChange"];
         };
         SessionResponse: {
             /** Format: uuid */
