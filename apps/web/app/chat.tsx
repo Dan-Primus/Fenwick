@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import {
   startChat,
   resumeChat,
@@ -664,6 +665,9 @@ function HomeScreen({
             Halden Cove
           </h2>
           <p className="mt-1.5 text-[13px] text-muted">Pick up where you left off, or start fresh.</p>
+          <Link href="/characters" className="mt-1 inline-block text-[13px] text-clay hover:text-clay-dark">
+            Browse the folk of the Cove →
+          </Link>
         </div>
         <button
           onClick={onStartNew}

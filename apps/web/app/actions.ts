@@ -370,3 +370,50 @@ export async function getPresence(sessionId: string): Promise<Presence | null> {
     currentHappening: data.currentHappening ?? null,
   };
 }
+
+export type CharacterProfile = {
+  id: string;
+  name: string;
+  description: string;
+  age: number | null;
+  interactable: boolean;
+  referenceOnly: boolean;
+  towns: string[];
+  traits: Record<string, string>;
+  affiliations: { kind: string; placeName: string; townName: string | null }[];
+  relationships: { kind: string; otherId: string; otherName: string }[];
+  /** Same-origin URL for an approved portrait (proxied by app/portraits/[id]), or null. */
+  portraitUrl: string | null;
+};
+
+/**
+ * The world-wide character directory (every person, locations excluded). Read-only reference data:
+ * reference-only characters are listed but flagged, and the API only ever returns a portrait id for a
+ * character the render gate clears, so no image of a minor can reach this page.
+ */
+export async function getCharacterDirectory(): Promise<CharacterProfile[] | null> {
+  const client = createFenwickClient(API_BASE_URL);
+  const { data } = await client.GET("/api/Characters/directory", {});
+  if (!data) return null;
+  return data.map((c) => ({
+    id: c.characterId!,
+    name: c.name!,
+    description: c.lockedDescription!,
+    age: c.age == null ? null : Number(c.age),
+    interactable: c.interactable ?? false,
+    referenceOnly: c.referenceOnly ?? true,
+    towns: c.towns ?? [],
+    traits: (c.traits ?? {}) as Record<string, string>,
+    affiliations: (c.affiliations ?? []).map((a) => ({
+      kind: a.kind!,
+      placeName: a.placeName!,
+      townName: a.townName ?? null,
+    })),
+    relationships: (c.relationships ?? []).map((r) => ({
+      kind: r.kind!,
+      otherId: r.otherCharacterId!,
+      otherName: r.otherName!,
+    })),
+    portraitUrl: c.portraitImageAssetId ? `/portraits/${c.portraitImageAssetId}` : null,
+  }));
+}

@@ -54,6 +54,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/Characters/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["CharacterProfile"][];
+                        "application/json": components["schemas"]["CharacterProfile"][];
+                        "text/json": components["schemas"]["CharacterProfile"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/Characters/{characterId}/adult-identity": {
         parameters: {
             query?: never;
@@ -790,12 +827,46 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {unknown} */
+        AffiliationKind: "Owner" | "Works" | "Lives" | "Regular";
         AuthorAdultIdentityRequest: {
             name: string;
             lockedDescription: string;
             /** Format: int32 */
             age: number | string;
             note: null | string;
+        };
+        CharacterAffiliationInfo: {
+            kind: components["schemas"]["AffiliationKind"];
+            placeName: string;
+            townName: null | string;
+        };
+        CharacterProfile: {
+            /** Format: uuid */
+            characterId: string;
+            name: string;
+            characterType: components["schemas"]["CharacterType"];
+            lockedDescription: string;
+            /** Format: int32 */
+            age: null | number | string;
+            /** Format: date */
+            birthday: null | string;
+            interactable: boolean;
+            referenceOnly: boolean;
+            towns: string[];
+            traits: {
+                [key: string]: string;
+            };
+            affiliations: components["schemas"]["CharacterAffiliationInfo"][];
+            relationships: components["schemas"]["CharacterRelationshipInfo"][];
+            /** Format: uuid */
+            portraitImageAssetId: null | string;
+        };
+        CharacterRelationshipInfo: {
+            kind: components["schemas"]["RelationshipKind"];
+            /** Format: uuid */
+            otherCharacterId: string;
+            otherName: string;
         };
         CharacterSummary: {
             /** Format: uuid */
@@ -858,6 +929,8 @@ export interface components {
             detail?: null | string;
             instance?: null | string;
         };
+        /** @enum {unknown} */
+        RelationshipKind: "Spouse" | "Parent" | "Child" | "Sibling" | "Grandparent" | "Grandchild" | "Friend" | "Rival" | "Colleague" | "Mentor";
         RenderJobResponse: {
             status: string;
             /** Format: uuid */
