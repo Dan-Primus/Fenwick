@@ -70,7 +70,10 @@ public sealed class SessionCloneService(FenwickDbContext db)
                 Kind = e.Kind,
                 Speaker = e.Speaker,
                 Content = e.Content,
-                CreatedAt = e.CreatedAt
+                CreatedAt = e.CreatedAt,
+                RumorId = e.RumorId ?? (e.Kind == MemoryKind.Fact ? e.MemoryId : null),
+                HeardFromCharacterId = e.HeardFromCharacterId,
+                Hops = e.Hops
             });
         }
 

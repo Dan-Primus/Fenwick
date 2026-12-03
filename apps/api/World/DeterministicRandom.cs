@@ -18,6 +18,19 @@ public static class DeterministicRandom
         return ToUnit(Fnv1a64(buffer));
     }
 
+    /// <summary>Returns a stable value in [0, 1) derived from four ids and a tick (e.g. session, rumor,
+    /// teller, receiver at a tick — a single gossip edge roll). Argument order matters.</summary>
+    public static double Unit(Guid a, Guid b, Guid c, Guid d, int tick)
+    {
+        Span<byte> buffer = stackalloc byte[68];
+        a.TryWriteBytes(buffer[..16]);
+        b.TryWriteBytes(buffer.Slice(16, 16));
+        c.TryWriteBytes(buffer.Slice(32, 16));
+        d.TryWriteBytes(buffer.Slice(48, 16));
+        BitConverter.TryWriteBytes(buffer.Slice(64, 4), tick);
+        return ToUnit(Fnv1a64(buffer));
+    }
+
     /// <summary>Returns a stable value in [0, 1) derived from a session and tick.</summary>
     public static double Unit(Guid session, int tick)
     {

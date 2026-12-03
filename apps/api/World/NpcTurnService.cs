@@ -49,6 +49,8 @@ public sealed class NpcTurnService(
 {
     private const int RecentTurnWindow = MemorySummarizer.RecentTurnWindow;
 
+    private readonly SessionInputGate _gate = new(db, minorSafety);
+
     public async Task<NpcTurnResult> TakeTurnAsync(
         Guid sessionId,
         Guid characterId,
@@ -130,10 +132,10 @@ public sealed class NpcTurnService(
 
         // Memory that has aged out of the verbatim window lives in the rolling digest.
         var memoryDigest = await memorySummarizer.GetDigestAsync(sessionId, characterId, cancellationToken);
-        var beliefs = await LoadBeliefsAsync(sessionId, characterId, session.WorldDate, cancellationToken);
+        var (beliefs, hearsay) = await LoadBeliefsAsync(sessionId, characterId, session.WorldDate, cancellationToken);
 
         var messages = promptAssembler.Assemble(
-            new PromptContext(effectiveRating, character, recentTurns, input, sceneDescription, memoryDigest, beliefs));
+            new PromptContext(effectiveRating, character, recentTurns, input, sceneDescription, memoryDigest, beliefs, hearsay));
         var reply = await inference.CompleteAsync(messages, cancellationToken);
 
         // ---- Append to memory (append-only) and advance the world clock ----
@@ -270,16 +272,16 @@ public sealed class NpcTurnService(
 
             // Filtered view over the world date (SCRUM-6): recall only what happened at or before now.
             var recentTurns = recentEvents
-                .Where(m => m.WorldDate <= session.WorldDate)
+                .Where(m => m.Kind == MemoryKind.Interaction && m.WorldDate <= session.WorldDate)
                 .OrderBy(m => m.TurnIndex)
                 .Select(m => new ConversationTurn(m.Speaker ?? character.Name, m.Content))
                 .ToList();
 
             var memoryDigest = await memorySummarizer.GetDigestAsync(sessionId, character.CharacterId, cancellationToken);
-            var beliefs = await LoadBeliefsAsync(sessionId, character.CharacterId, session.WorldDate, cancellationToken);
+            var (beliefs, hearsay) = await LoadBeliefsAsync(sessionId, character.CharacterId, session.WorldDate, cancellationToken);
 
             var messages = promptAssembler.Assemble(
-                new PromptContext(effectiveRating, character, recentTurns, input, sceneDescription, memoryDigest, beliefs));
+                new PromptContext(effectiveRating, character, recentTurns, input, sceneDescription, memoryDigest, beliefs, hearsay));
             var reply = await inference.CompleteAsync(messages, cancellationToken);
 
             var baseIndex = recentEvents.Count == 0 ? 0 : recentEvents.Max(m => m.TurnIndex) + 1;
@@ -405,6 +407,8 @@ public sealed class NpcTurnService(
             _ => present.Keys.ToList(),
         };
 
+        // One rumor id for the whole beat, so recipients never later "hear" through gossip what they were told.
+        var rumorId = Guid.NewGuid();
         var recipientNames = new List<string>();
         foreach (var characterId in recipientIds)
         {
@@ -419,7 +423,9 @@ public sealed class NpcTurnService(
                 Kind = MemoryKind.Fact,
                 Speaker = null,
                 Content = input,
-                CreatedAt = now
+                CreatedAt = now,
+                RumorId = rumorId,
+                Hops = 0
             });
             recipientNames.Add(present[characterId]);
         }
@@ -445,46 +451,42 @@ public sealed class NpcTurnService(
     }
 
     /// <summary>
-    /// The beliefs (SCRUM-9 Establish facts) a character holds at or before the session's world date, oldest
-    /// first. Filtered by world date like dialogue recall, so winding the clock back hides later-told beliefs.
+    /// The beliefs a character holds at or before the session's world date, oldest first, split by provenance:
+    /// what the player told them first-hand (SCRUM-9 Establish facts) and what they heard secondhand through
+    /// gossip (SCRUM-11), with who they heard it from. Filtered by world date like dialogue recall, so winding
+    /// the clock back hides later-learned beliefs.
     /// </summary>
-    private async Task<IReadOnlyList<string>> LoadBeliefsAsync(
+    private async Task<(IReadOnlyList<string> Beliefs, IReadOnlyList<HeardRumor> Hearsay)> LoadBeliefsAsync(
         Guid sessionId, Guid characterId, DateOnly worldDate, CancellationToken ct)
     {
-        return await db.MemoryEvents
+        var facts = await db.MemoryEvents
             .Where(m => m.SessionId == sessionId && m.CharacterId == characterId
                         && m.Kind == MemoryKind.Fact && m.WorldDate <= worldDate)
             .OrderBy(m => m.TurnIndex)
-            .Select(m => m.Content)
+            .Select(m => new { m.Content, m.HeardFromCharacterId })
             .ToListAsync(ct);
+
+        var tellerIds = facts.Where(f => f.HeardFromCharacterId != null)
+            .Select(f => f.HeardFromCharacterId!.Value).Distinct().ToList();
+        var tellerNames = tellerIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Characters.Where(c => tellerIds.Contains(c.CharacterId))
+                .ToDictionaryAsync(c => c.CharacterId, c => c.Name, ct);
+
+        var beliefs = facts.Where(f => f.HeardFromCharacterId == null).Select(f => f.Content).ToList();
+        var hearsay = facts.Where(f => f.HeardFromCharacterId != null)
+            .Select(f => new HeardRumor(
+                tellerNames.GetValueOrDefault(f.HeardFromCharacterId!.Value, "someone in town"), f.Content))
+            .ToList();
+        return (beliefs, hearsay);
     }
 
     /// <summary>
-    /// Runs the config-immune minor-safety gate on an arbitrary player input for a session, building the same
-    /// minor roster + coreference scene the Say paths use. Shared by Direct and Establish so every intent is
-    /// gated identically before any model call or write.
+    /// Runs the config-immune minor-safety gate on an arbitrary player input for a session (shared
+    /// <see cref="SessionInputGate"/>), so every intent is gated identically before any model call or write.
     /// </summary>
-    private async Task<(bool Blocked, string? Reason)> GateAsync(Session session, string input, CancellationToken ct)
-    {
-        var rating = session.Modes?.ContentRating ?? ContentRating.G;
-        var commercial = session.Modes?.CommercialMode ?? false;
-
-        var minorRoster = await LoadMinorRosterAsync(session.WorldDate, ct);
-        var minorIds = minorRoster.Select(m => m.CharacterId).ToHashSet();
-        var recent = await db.MemoryEvents
-            .Where(m => m.SessionId == session.SessionId)
-            .OrderByDescending(m => m.TurnIndex)
-            .Take(RecentTurnWindow)
-            .ToListAsync(ct);
-        var scene = BuildScene(recent, await AllCharacterNamesAsync(ct), minorIds);
-
-        var decision = await minorSafety.EvaluateAndLogAsync(
-            new MinorSafetyRequest(input, minorRoster, scene),
-            new SessionSafetyContext(session.SessionId, rating, commercial),
-            ct);
-
-        return (decision.Blocked, decision.Reason);
-    }
+    private Task<(bool Blocked, string? Reason)> GateAsync(Session session, string input, CancellationToken ct)
+        => _gate.GateAsync(session, input, ct);
 
     /// <summary>
     /// Prompt for a Direct draft: write ONE first-person line for the player, carrying out the stage direction
@@ -516,63 +518,17 @@ public sealed class NpcTurnService(
         };
     }
 
-    private async Task<IReadOnlyList<MinorReferent>> LoadMinorRosterAsync(DateOnly worldDate, CancellationToken ct)
-    {
-        // A character is a protected minor referent if it originates as a minor, is reference-only, or
-        // is a minor at the current world date (a de-aged adult). Derived age is computed in memory, so
-        // this stays correct whether the clock has moved or not. The direction is strictly additive:
-        // the calendar can enlarge this roster, never shrink it.
-        var candidates = await db.Characters
-            .Where(c => c.CharacterType != CharacterType.Location)
-            .Select(c => new { c.CharacterId, c.Name, c.Birthday, c.OriginatesAsMinor, ReferenceOnly = c.RatingRules != null && c.RatingRules.ReferenceOnly })
-            .ToListAsync(ct);
+    private Task<IReadOnlyList<MinorReferent>> LoadMinorRosterAsync(DateOnly worldDate, CancellationToken ct)
+        => _gate.LoadMinorRosterAsync(worldDate, ct);
 
-        return candidates
-            .Where(c => c.OriginatesAsMinor
-                || c.ReferenceOnly
-                || WorldCalendar.AgeInYears(c.Birthday, worldDate) is { } age && age < RatingRuleDeriver.AdultAge)
-            .Select(m => new MinorReferent(m.CharacterId, m.Name, Array.Empty<string>()))
-            .ToList();
-    }
+    private Task<IReadOnlyList<(Guid Id, string Name)>> AllCharacterNamesAsync(CancellationToken ct)
+        => _gate.AllCharacterNamesAsync(ct);
 
-    private async Task<IReadOnlyList<(Guid Id, string Name)>> AllCharacterNamesAsync(CancellationToken ct)
-    {
-        var all = await db.Characters.Select(c => new { c.CharacterId, c.Name }).ToListAsync(ct);
-        return all.Select(c => (c.CharacterId, c.Name)).ToList();
-    }
-
-    /// <summary>
-    /// Deterministic recency scene for coreference: walk recent turns newest-first and collect the
-    /// distinct characters named in them, most-recent-first. The LLM-backed resolver (P2) replaces
-    /// this heuristic behind <see cref="ICoreferenceResolver"/>.
-    /// </summary>
     private static SceneContext BuildScene(
         IReadOnlyList<MemoryEvent> newestFirstEvents,
         IReadOnlyList<(Guid Id, string Name)> allCharacters,
         IReadOnlySet<Guid> minorIds)
-    {
-        var referents = new List<CharacterReference>();
-        var seen = new HashSet<Guid>();
-
-        foreach (var ev in newestFirstEvents)
-        {
-            foreach (var (id, name) in allCharacters)
-            {
-                if (seen.Contains(id))
-                {
-                    continue;
-                }
-
-                if (ev.Content.Contains(name, StringComparison.OrdinalIgnoreCase))
-                {
-                    referents.Add(new CharacterReference(id, name, IsMinor: minorIds.Contains(id)));
-                    seen.Add(id);
-                }
-            }
-        }
-
-        return new SceneContext(referents);
-    }
+        => SessionInputGate.BuildScene(newestFirstEvents, allCharacters, minorIds);
 
     /// <summary>
     /// Renders the deterministic world snapshot into a scene block, from the speaker's POV. Includes the

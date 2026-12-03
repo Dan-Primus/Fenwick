@@ -350,9 +350,18 @@ namespace Fenwick.Api.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("HeardFromCharacterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Hops")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<Guid?>("RumorId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid>("SessionId")
                         .HasColumnType("uuid");
@@ -369,6 +378,8 @@ namespace Fenwick.Api.Migrations
                     b.HasKey("MemoryId");
 
                     b.HasIndex("CharacterId");
+
+                    b.HasIndex("SessionId", "Kind");
 
                     b.HasIndex("SessionId", "CharacterId", "TurnIndex");
 

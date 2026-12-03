@@ -167,6 +167,7 @@ public class FenwickDbContext(DbContextOptions<FenwickDbContext> options)
             e.HasKey(m => m.MemoryId);
             e.Property(m => m.Kind).HasConversion<string>();
             e.HasIndex(m => new { m.SessionId, m.CharacterId, m.TurnIndex });
+            e.HasIndex(m => new { m.SessionId, m.Kind });
             e.HasOne(m => m.Session).WithMany().HasForeignKey(m => m.SessionId);
             e.HasOne(m => m.Character).WithMany().HasForeignKey(m => m.CharacterId);
         });

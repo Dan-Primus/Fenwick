@@ -1,5 +1,6 @@
 using Fenwick.Api.Domain;
 using Fenwick.Api.World;
+using Fenwick.Api.World.Gossip;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Fenwick.Api.Controllers;
@@ -17,7 +18,10 @@ namespace Fenwick.Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/sessions/{sessionId:guid}/round")]
-public class RoundController(NpcTurnService turnService) : ControllerBase
+public class RoundController(
+    NpcTurnService turnService,
+    GossipService gossip,
+    ILogger<RoundController> logger) : ControllerBase
 {
     [HttpPost]
     [ProducesResponseType(typeof(RoundResponse), StatusCodes.Status200OK)]
@@ -67,6 +71,14 @@ public class RoundController(NpcTurnService turnService) : ControllerBase
 
                     var result = await turnService.TakeRoundAsync(
                         sessionId, request.CharacterIds, request.Input, cancellationToken);
+
+                    // The clock advanced once for this round, so word travels one step (SCRUM-11). The round
+                    // is already committed; a gossip failure must never fail the player's turn.
+                    if (!result.Blocked)
+                    {
+                        await RunGossipTickAsync(sessionId, cancellationToken);
+                    }
+
                     return new RoundResponse(
                         result.Blocked,
                         result.BlockReason,
@@ -84,6 +96,18 @@ public class RoundController(NpcTurnService turnService) : ControllerBase
         catch (KeyNotFoundException ex)
         {
             return NotFound(ex.Message);
+        }
+    }
+
+    private async Task RunGossipTickAsync(Guid sessionId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await gossip.RunTickAsync(sessionId, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Gossip tick failed for session {SessionId}; the round itself succeeded.", sessionId);
         }
     }
 }
