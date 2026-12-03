@@ -823,7 +823,7 @@ export interface components {
          * @default EveryonePresent
          * @enum {unknown}
          */
-        KnowledgeScope: "ThisCharacter" | "EveryonePresent";
+        KnowledgeScope: "ThisCharacter" | "EveryonePresent" | "Objective";
         PortraitRequestResponse: {
             ready: boolean;
             /** Format: uuid */

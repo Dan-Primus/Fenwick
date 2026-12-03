@@ -40,7 +40,8 @@ public sealed record WorldSnapshot(
     int Tick,
     IReadOnlyList<PresentCharacter> Present,
     string? CurrentHappening,
-    string? PlayerRole);
+    string? PlayerRole,
+    IReadOnlyList<string> ObjectiveFacts);
 
 /// <summary>
 /// Composes the deterministic engines over a session's persisted tick: time-of-day, who is present
@@ -81,6 +82,14 @@ public sealed class WorldStateService(
             .Select(c => c.Name)
             .FirstOrDefaultAsync(cancellationToken) ?? "an unknown place";
 
+        // Objective world facts in effect here (SCRUM-10): location-scoped and world-date filtered, so a
+        // character perceives them only while present at this place and only at/after the date they were set.
+        var objectiveFacts = await db.WorldFacts
+            .Where(f => f.SessionId == sessionId && f.LocationId == location && f.WorldDate <= session.WorldDate)
+            .OrderBy(f => f.CreatedAt)
+            .Select(f => f.Content)
+            .ToListAsync(cancellationToken);
+
         // "Present" is the addressable set, the single source the picker, the "who's here" panel, and
         // the turn endpoint all share (SCRUM-5). It therefore excludes anyone who cannot be addressed:
         // reference-only / canonical minors, and — SCRUM-6 — anyone who is a minor at this session's
@@ -111,6 +120,7 @@ public sealed class WorldStateService(
             .Select(c => new PresentCharacter(c.CharacterId, c.Name))
             .ToList();
 
-        return new WorldSnapshot(location, locationName, timeOfDay, tick, present, happening, session.PlayerRole);
+        return new WorldSnapshot(
+            location, locationName, timeOfDay, tick, present, happening, session.PlayerRole, objectiveFacts);
     }
 }

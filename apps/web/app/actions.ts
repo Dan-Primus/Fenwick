@@ -238,7 +238,7 @@ export async function draftLine(
   };
 }
 
-export type KnowledgeScope = "ThisCharacter" | "EveryonePresent";
+export type KnowledgeScope = "ThisCharacter" | "EveryonePresent" | "Objective";
 
 export type EstablishResult =
   | { ok: true; blocked: boolean; blockReason: string | null; recipients: string[] }

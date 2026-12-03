@@ -89,6 +89,22 @@ public sealed class SessionCloneService(FenwickDbContext db)
             });
         }
 
+        var worldFacts = await db.WorldFacts.AsNoTracking()
+            .Where(f => f.SessionId == sourceSessionId)
+            .ToListAsync(cancellationToken);
+        foreach (var f in worldFacts)
+        {
+            db.WorldFacts.Add(new WorldFact
+            {
+                WorldFactId = Guid.NewGuid(),
+                SessionId = cloneId,
+                LocationId = f.LocationId,
+                WorldDate = f.WorldDate,
+                Content = f.Content,
+                CreatedAt = f.CreatedAt
+            });
+        }
+
         db.SessionClones.Add(new SessionClone
         {
             SessionCloneId = Guid.NewGuid(),

@@ -25,6 +25,7 @@ public class FenwickDbContext(DbContextOptions<FenwickDbContext> options)
     public DbSet<SessionModes> SessionModes => Set<SessionModes>();
     public DbSet<MemoryEvent> MemoryEvents => Set<MemoryEvent>();
     public DbSet<SessionMemoryDigest> SessionMemoryDigests => Set<SessionMemoryDigest>();
+    public DbSet<WorldFact> WorldFacts => Set<WorldFact>();
     public DbSet<MinorSafetyAuditEvent> MinorSafetyAuditEvents => Set<MinorSafetyAuditEvent>();
 
     // --- Stub tables (shape settled now; logic lands in P3/P5) ---
@@ -174,6 +175,15 @@ public class FenwickDbContext(DbContextOptions<FenwickDbContext> options)
         builder.Entity<SessionMemoryDigest>(e =>
         {
             e.HasKey(d => new { d.SessionId, d.CharacterId });
+        });
+
+        // An objective world fact is session + location scoped (SCRUM-10) — perceived by presence, not
+        // held per character. Indexed for "the facts true at this location in this session".
+        builder.Entity<WorldFact>(e =>
+        {
+            e.HasKey(f => f.WorldFactId);
+            e.HasOne(f => f.Session).WithMany().HasForeignKey(f => f.SessionId);
+            e.HasIndex(f => new { f.SessionId, f.LocationId });
         });
 
         builder.Entity<MinorSafetyAuditEvent>(e =>
