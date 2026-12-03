@@ -82,4 +82,20 @@ public class MemoryEvent
     public required string Content { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    // ---- Belief provenance (SCRUM-11 gossip). Meaningful only for Kind == Fact. ----
+
+    /// <summary>
+    /// Groups every copy of one belief, however it travelled: all recipients of a single Establish beat and
+    /// every gossiped (possibly drifted) retelling share it, so a character never "hears" what they already
+    /// know. Null on facts written before SCRUM-11 — those fall back to their own <see cref="MemoryId"/>.
+    /// </summary>
+    public Guid? RumorId { get; set; }
+
+    /// <summary>Who passed this belief on (gossip). Null when the player told the character directly.</summary>
+    public Guid? HeardFromCharacterId { get; set; }
+
+    /// <summary>Distance from the source: 0 = told first-hand by the player, 1 = heard from someone who was
+    /// told, and so on. Spread decays with it and stops at a configured cap.</summary>
+    public int Hops { get; set; }
 }

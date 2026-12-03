@@ -1,4 +1,5 @@
 using Fenwick.Api.World.Events;
+using Fenwick.Api.World.Gossip;
 using Fenwick.Api.World.Memory;
 using Fenwick.Api.World.Presence;
 using Microsoft.Extensions.Configuration;
@@ -26,6 +27,13 @@ public static class WorldServiceCollectionExtensions
         services.AddScoped<WorldStateService>();
         services.AddScoped<MemorySummarizer>();
         services.AddScoped<NpcTurnService>();
+
+        // Graph-based gossip (SCRUM-11): beliefs travel along relationship / affiliation / co-presence edges,
+        // one bounded, deterministic step per world-clock tick. Every write goes through the shared gate.
+        services.Configure<GossipOptions>(configuration.GetSection(GossipOptions.SectionName));
+        services.AddScoped<SessionInputGate>();
+        services.AddScoped<IHearsayDrifter, LlmHearsayDrifter>();
+        services.AddScoped<GossipService>();
 
         return services;
     }

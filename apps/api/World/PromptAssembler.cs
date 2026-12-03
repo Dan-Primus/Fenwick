@@ -15,7 +15,11 @@ public sealed record PromptContext(
     string PlayerInput,
     string? SceneDescription = null,
     string? MemoryDigest = null,
-    IReadOnlyList<string>? Beliefs = null);
+    IReadOnlyList<string>? Beliefs = null,
+    IReadOnlyList<HeardRumor>? Hearsay = null);
+
+/// <summary>A belief a character picked up secondhand through gossip (SCRUM-11), and who passed it on.</summary>
+public sealed record HeardRumor(string FromName, string Content);
 
 /// <summary>Speaker label used to tag the player's turns in persisted memory.</summary>
 public static class Speakers
@@ -68,6 +72,19 @@ public sealed class PromptAssembler
             foreach (var belief in context.Beliefs)
             {
                 system.AppendLine($"- {belief}");
+            }
+        }
+
+        // Hearsay picked up through town gossip (SCRUM-11). Framed as secondhand — the character heard it
+        // from someone, may have it garbled, and should attribute it ("Mabel was saying…") rather than
+        // treat it as something they witnessed or that is plainly true.
+        if (context.Hearsay is { Count: > 0 })
+        {
+            system.AppendLine();
+            system.AppendLine("Things you have heard around town (secondhand — you were not there, and the details may be off):");
+            foreach (var rumor in context.Hearsay)
+            {
+                system.AppendLine($"- {rumor.FromName} told you: {rumor.Content}");
             }
         }
 
