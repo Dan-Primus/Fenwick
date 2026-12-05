@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import Link from "next/link";
 import {
   startChat,
   resumeChat,
@@ -21,6 +20,9 @@ import {
 
 /** SCRUM-8 turn intents: say verbatim, direct (let the model draft your line), or establish a beat. */
 type TurnIntent = "Say" | "Direct" | "Establish";
+
+/** sessionStorage key for the conversation this tab has open (per tab, cleared on "← Conversations"). */
+const ACTIVE_SESSION_KEY = "fenwick.activeSession";
 
 type Message =
   | { kind: "player"; text: string }
@@ -107,6 +109,35 @@ export function Chat() {
     setSelectedIds(r.length > 0 ? [r[0].id] : []);
   }
 
+  // Remember the open conversation for this tab, so switching to Characters and back returns to it.
+  useEffect(() => {
+    if (view === "chat" && sessionId) sessionStorage.setItem(ACTIVE_SESSION_KEY, sessionId);
+  }, [view, sessionId]);
+
+  // On arrival, reopen the conversation this tab was in (if any) instead of the list. Awaits before any
+  // setState (react-hooks/set-state-in-effect); a stale or deleted session just falls back to the list.
+  useEffect(() => {
+    const id = sessionStorage.getItem(ACTIVE_SESSION_KEY);
+    if (!id) return;
+    let cancelled = false;
+    (async () => {
+      const result = await resumeChat(id);
+      if (cancelled) return;
+      if (!result.ok) {
+        sessionStorage.removeItem(ACTIVE_SESSION_KEY);
+        return;
+      }
+      setSessionId(result.sessionId);
+      setWorldDateState(result.worldDate);
+      setMessages(result.transcript);
+      await loadSceneFor(result.sessionId);
+      if (!cancelled) setView("chat");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Start a brand-new conversation (creates the session server-side) and drop into it.
   function startNew() {
     if (isEntering) return;
@@ -146,6 +177,7 @@ export function Chat() {
   // Leave the live session and return to the conversation list (reloading it so the one we just left,
   // with its new last line, floats to the top).
   function goHome() {
+    sessionStorage.removeItem(ACTIVE_SESSION_KEY);
     setStartError(null);
     setMessages([]);
     setSessionId(null);
@@ -665,9 +697,6 @@ function HomeScreen({
             Halden Cove
           </h2>
           <p className="mt-1.5 text-[13px] text-muted">Pick up where you left off, or start fresh.</p>
-          <Link href="/characters" className="mt-1 inline-block text-[13px] text-clay hover:text-clay-dark">
-            Browse the folk of the Cove →
-          </Link>
         </div>
         <button
           onClick={onStartNew}
